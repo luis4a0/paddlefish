@@ -56,12 +56,19 @@ class TrueTypeFont
   std::string get_file_name() const;
   const unsigned char*  get_font_data() const;
   std::string get_font_name() const;
+
+  // PDF character codes covered by the generated font dictionaries. Paddlefish
+  // writes one-byte codes for simple fonts and two-byte Identity-H codes whose
+  // low byte is the character code for CID fonts, so both use 0..255.
   wchar_t get_first_char() const;
   wchar_t get_last_char() const;
   uint16_t get_glyph_index(uint16_t c) const;
   float get_scale() const;
   void get_bbox(double* font_bbox) const;
   void get_vmetrics(double* ascent, double* descent, double* line_gap) const;
+
+  // Fill widths for the character-code range [first_char, last_char] with raw
+  // font units. The caller scales them to PDF's 1000-unit text space.
   void get_widths(wchar_t first_char, wchar_t last_char, long* widths) const;
   int get_flags() const;
   int get_italic_angle() const;

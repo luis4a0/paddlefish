@@ -77,24 +77,12 @@ PADDLEFISH_ONLY_TRUETYPE(
 
 wchar_t paddlefish::TrueTypeFont::get_first_char() const
 {
-PADDLEFISH_ONLY_TRUETYPE(
-  for (auto i = 0; i < font_info.numGlyphs; ++i)
-      if (!stbtt_IsGlyphEmpty(&font_info, i))
-          return i;
-
-  throw std::runtime_error("Font contains no glyphs");
-)
+  return 0;
 }
 
 wchar_t paddlefish::TrueTypeFont::get_last_char() const
 {
-PADDLEFISH_ONLY_TRUETYPE(
-  for (auto i = font_info.numGlyphs; i > 0; --i)
-      if (!stbtt_IsGlyphEmpty(&font_info, i))
-          return i;
-
-  throw std::runtime_error("Font contains no glyphs");
-)
+  return 255;
 }
 
 uint16_t paddlefish::TrueTypeFont::get_glyph_index(uint16_t c) const
@@ -150,16 +138,19 @@ void paddlefish::TrueTypeFont::get_widths(wchar_t first_char,
                                           long* widths) const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-
-  for (wchar_t g = first_char; g <= last_char; ++g)
+  for (wchar_t c = first_char; c <= last_char; ++c)
   {
-    if (stbtt_IsGlyphEmpty(&font_info, g))
-      widths[g - first_char] = 0;
+    const int glyph_index = stbtt_FindGlyphIndex(&font_info, c);
+
+    if (glyph_index == 0)
+    {
+      widths[c - first_char] = 0;
+    }
     else
     {
       int advance_width;
-      stbtt_GetCodepointHMetrics(&font_info, g, &advance_width, NULL);
-      widths[g - first_char] = (long)advance_width;
+      stbtt_GetGlyphHMetrics(&font_info, glyph_index, &advance_width, NULL);
+      widths[c - first_char] = (long)advance_width;
     }
   }
 )

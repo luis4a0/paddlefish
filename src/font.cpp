@@ -20,7 +20,6 @@
 #include <paddlefish/util.h>
 
 #include <cmath>
-#include <vector>
 
 namespace paddlefish {
 
@@ -65,7 +64,7 @@ PADDLEFISH_ONLY_TRUETYPE(
 
   flags = ttf->get_flags();
   italic_angle = ttf->get_italic_angle();
-  cap_height = ttf->get_cap_height();
+  cap_height = ttf->get_cap_height() * scale;
   stem_v = ttf->get_stemv();
 )
 }
@@ -112,76 +111,39 @@ PADDLEFISH_ONLY_TRUETYPE(
 
     case Type::CID_TYPE_2:
     {
-      // Use brackets because we declare variables here.
-      std::vector<wchar_t> from;
-      std::vector<wchar_t> to;
-      std::vector<bool> repeating;
-      from.push_back(first_char);
-      repeating.push_back(widths[0] == widths[1]);
-
-      // Construct ranges of repeating or non-repeating characters.
-      for (wchar_t g = first_char + 1; g < last_char; ++g)
+      // Emit ranges of equal widths. Use format 2 for two or more consecutive
+      // CIDs and format 1 for isolated widths. Zero-width entries can be
+      // omitted because the default width is zero.
+      for (wchar_t c = first_char; c <= last_char; )
       {
-        if (repeating[repeating.size() - 1])
+        const long width = widths[c - first_char];
+
+        if (width == 0)
         {
-          while (widths[g - first_char] == widths[g - 1 - first_char] &&
-                 g <= last_char)
-          {
-            ++g;
-          }
+          ++c;
+          continue;
+        }
+
+        wchar_t range_end = c;
+        while (range_end < last_char &&
+               widths[range_end + 1 - first_char] == width)
+        {
+          ++range_end;
+        }
+
+        if (range_end > c)
+        {
+          widths_str += util::to_str(c) + " " +
+            util::to_str(range_end) + " " +
+            util::to_str(width) + " ";
         }
         else
         {
-          while (widths[g - first_char] != widths[g - 1 - first_char] &&
-                 g <= last_char)
-          {
-            ++g;
-          }
-
-          // Since we found two equal characters, we need to process again the
-          // last one.
-          --g;
+          widths_str += util::to_str(c) + " [ " +
+            util::to_str(width) + " ] ";
         }
 
-        repeating.push_back(widths[g - first_char] == widths[g + 1 - first_char]);
-
-        to.push_back(g - 1);
-
-        from.push_back(g);
-
-      }
-      to.push_back(last_char);
-
-      size_t rs = repeating.size();
-
-      // Construct the string from the ranges.
-      for (size_t i = 0; i < rs; ++i)
-      {
-        if (repeating[i])
-        {
-          // Avoid repeated zeroes.
-          if (widths[from[i] - first_char] != 0)
-          {
-            widths_str +=
-              util::to_str(from[i]) + " " +
-              util::to_str(to[i]) + " " +
-              util::to_str(widths[from[i] - first_char]) + " ";
-          }
-        }
-        else
-        {
-          // Do this only if there is something significant to add. In
-          // particular, avoid empty brackets at the end of the array.
-          if (from[i] <= to[i]) {
-            // Don't avoid zeroes in this case, since it would result in a
-            // longer array.
-            widths_str += util::to_str(from[i]) + " [ ";
-            for (wchar_t j = from[i]; j <= to[i]; ++j) {
-              widths_str += util::to_str(widths[j - first_char]) + " ";
-            }
-            widths_str += "] ";
-          }
-        }
+        c = range_end + 1;
       }
 
       break;

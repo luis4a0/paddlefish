@@ -80,14 +80,15 @@ std::string default_map()
 std::string create_map(TrueTypeFontPtr font)
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  size_t last_char_plus_one = font->get_last_char() + 1;
+  const size_t first_char = font->get_first_char();
+  const size_t last_char = font->get_last_char();
 
   // Initially, the map is empty, that is, full of zeros.
-  std::string map(2 * last_char_plus_one, (unsigned char)0x00);
+  std::string map(2 * (last_char + 1), (unsigned char)0x00);
 
   // The map is filled as indicated in the PDF reference, version 1.4,
   // page 339 (see the entry CIDToGIDMap in table 5.13).
-  for (size_t c = font->get_first_char(); c <= last_char_plus_one; ++c)
+  for (size_t c = first_char; c <= last_char; ++c)
   {
     uint16_t glyph_index = font->get_glyph_index(c);
     if (glyph_index != (uint16_t)0)
