@@ -19,6 +19,7 @@
 #define PADDLEFISH_TRUETYPE_H
 
 #ifdef PADDLEFISH_USE_STB_TRUETYPE
+#include <cstddef>
 #include <stb_truetype.h>
 #define PADDLEFISH_ONLY_TRUETYPE(code) code
 #else
