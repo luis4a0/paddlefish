@@ -100,8 +100,9 @@ PADDLEFISH_ONLY_TRUETYPE(
 
   ttf->get_widths(first_char, last_char, widths);
 
-  for (auto i = 0; i <= last_char - first_char; ++i)
-    widths[i] = (long)nearbyint((long double)widths[i] * scale);
+  for (auto i = first_char; i <= last_char; ++i)
+    widths[i - first_char] =
+      (long)nearbyint((long double)widths[i - first_char] * scale);
 
   switch (type)
   {
