@@ -18,6 +18,7 @@
 #ifndef PADDLEFISH_COLORSPACE_PROPERTIES_H
 #define PADDLEFISH_COLORSPACE_PROPERTIES_H
 
+#include <cstdint>
 #include <string>
 
 namespace paddlefish {

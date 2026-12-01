@@ -45,7 +45,6 @@ else()
 endif()
 
 if(NOT MSVC)
-    add_compile_options(-ansi)
     add_compile_options(-Wall)
     add_compile_options(-pedantic)
 endif(NOT MSVC)

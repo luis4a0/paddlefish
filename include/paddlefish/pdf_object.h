@@ -18,6 +18,7 @@
 #ifndef PADDLEFISH_PDF_OBJECT_H
 #define PADDLEFISH_PDF_OBJECT_H
 
+#include <cstdint>
 #include <ostream>
 #include <memory>
 

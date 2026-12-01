@@ -19,6 +19,7 @@
 #define PADDLEFISH_FONT_H
 
 #include "pdf_object.h"
+#include <cstdint>
 #include <string>
 #include <memory>
 
