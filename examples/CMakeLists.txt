@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.9)
 project(paddlefish_examples LANGUAGES CXX)
 
+set(EXAMPLES basic blank indexed pattern)
+
 if (PADDLEFISH_USE_STB_TRUETYPE)
     add_definitions(-DPADDLEFISH_USE_STB_TRUETYPE)
+    list(APPEND EXAMPLES ttf)
 endif (PADDLEFISH_USE_STB_TRUETYPE)
-
-set(EXAMPLES basic blank indexed pattern ttf)
 
 foreach(EXAMPLE IN LISTS EXAMPLES)
     add_executable(${EXAMPLE} ${EXAMPLE}.cpp)
@@ -23,15 +24,17 @@ foreach(EXAMPLE IN LISTS EXAMPLES)
     endif(NOT WIN32)
 endforeach()
 
-set(PADDLEFISH_EXAMPLE_FONT
-    "${CMAKE_SOURCE_DIR}/3rd-party/opensans/fonts/ttf/OpenSans-Regular.ttf")
+if (PADDLEFISH_USE_STB_TRUETYPE)
+    set(PADDLEFISH_EXAMPLE_FONT
+        "${CMAKE_SOURCE_DIR}/3rd-party/opensans/fonts/ttf/OpenSans-Regular.ttf")
 
-if(NOT EXISTS "${PADDLEFISH_EXAMPLE_FONT}")
-    message(FATAL_ERROR
-            "Open Sans font not found. Run: git submodule update --init --recursive")
-endif()
+    if(NOT EXISTS "${PADDLEFISH_EXAMPLE_FONT}")
+        message(FATAL_ERROR
+                "Open Sans font not found. Run: git submodule update --init --recursive")
+    endif()
 
-target_compile_definitions(ttf PRIVATE
-                           PADDLEFISH_EXAMPLE_FONT="${PADDLEFISH_EXAMPLE_FONT}")
+    target_compile_definitions(ttf PRIVATE
+                               PADDLEFISH_EXAMPLE_FONT="${PADDLEFISH_EXAMPLE_FONT}")
+endif (PADDLEFISH_USE_STB_TRUETYPE)
 
 install(TARGETS ${EXAMPLES} DESTINATION share/paddlefish/examples)
