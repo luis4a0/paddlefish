@@ -2,7 +2,8 @@
 
 ## Fonts
 
-Adding support for TrueType fonts is a must.
+Adding support for subsetting TrueType fonts is needed, so we don't embed the
+whole TTF file.
 
 ## Page objects
 
