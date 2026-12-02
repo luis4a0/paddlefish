@@ -72,7 +72,8 @@ PADDLEFISH_ONLY_TRUETYPE(
 Font::~Font()
 {
 #ifdef PADDLEFISH_USE_STB_TRUETYPE
-if (type == paddlefish::Font::Type::TRUE_TYPE)
+if (type == paddlefish::Font::Type::TRUE_TYPE ||
+    type == paddlefish::Font::Type::CID_TYPE_2)
 {
   free(widths);
   free(font_bbox);
