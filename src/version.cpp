@@ -31,7 +31,7 @@ int version_minor()
 
 int version_patchlevel()
 {
-  return PADDLEFISH_VERSION_MINOR;
+  return PADDLEFISH_VERSION_PATCH;
 }
 
 std::string version()
