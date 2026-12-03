@@ -14,6 +14,10 @@ function(add_paddlefish_test TEST_NAME)
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
 endfunction()
 
+add_executable(info info.cpp)
+target_link_libraries(info paddlefish)
+add_test(NAME info COMMAND info)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR

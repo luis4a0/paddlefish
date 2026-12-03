@@ -26,11 +26,11 @@ namespace paddlefish {
 Info::Info():producer("Paddlefish " + paddlefish::version() + " " +
 #ifdef PADDLEFISH_WINDOWS
                       "Windows"
-#elif PADDLEFISH_MACOS
+#elif defined(PADDLEFISH_MACOS)
                       "Mac"
-#elif PADDLEFISH_LINUX
+#elif defined(PADDLEFISH_LINUX)
                       "Linux"
-#elif PADDLEFISH_FREEBSD
+#elif defined(PADDLEFISH_FREEBSD)
                       "FreeBSD"
 #else
                       "unknown"
