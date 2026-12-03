@@ -67,9 +67,6 @@ public:
   // Get a string containing the font program if possible.
   const std::string get_font_program() const;
 
-  // Compute the font bounding box.
-  void compute_font_bbox();
-
   // Set the object number of the widths array.
   void set_widths_ref(unsigned ref) { widths_ref = ref; }
 
@@ -102,26 +99,27 @@ public:
   std::string get_name() const;
 
 private:
-  Font::Type type;
+  Font::Type type = Font::Type::STANDARD_TYPE_1;
   std::string base_font;
   std::string base_font_tag;
 
   TrueTypeFontPtr ttf;
 
   // Some data needed for the font dictionary.
-  wchar_t first_char, last_char;
+  wchar_t first_char = 0, last_char = 0;
 
-  [[maybe_unused]] float scale;
-  unsigned widths_ref, font_descriptor_ref, font_file_ref, descendant_ref, map_ref;
+  [[maybe_unused]] float scale = 0;
+  unsigned widths_ref = 0, font_descriptor_ref = 0, font_file_ref = 0,
+    descendant_ref = 0, map_ref = 0;
   unsigned embedding = NOT_EMBEDDED;
-  [[maybe_unused]] unsigned flags;
-  [[maybe_unused]] double ppEm;
+  [[maybe_unused]] unsigned flags = 0;
+  [[maybe_unused]] double ppEm = 0;
 
   // Some data needed for the font descriptor dictionary.
-  [[maybe_unused]] double *font_bbox;
-  [[maybe_unused]] double italic_angle, ascent, descent, leading, cap_height,
-    stem_v;
-  [[maybe_unused]] long *widths;
+  [[maybe_unused]] double *font_bbox = nullptr;
+  [[maybe_unused]] double italic_angle = 0, ascent = 0, descent = 0,
+    leading = 0, cap_height = 0, stem_v = 0;
+  [[maybe_unused]] long *widths = nullptr;
 };
 
 } // namespace paddlefish

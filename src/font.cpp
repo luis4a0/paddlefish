@@ -48,6 +48,15 @@ PADDLEFISH_ONLY_TRUETYPE(
   widths = (long*)malloc((last_char - first_char + 1) * sizeof(long));
 
   font_bbox = (double*)malloc(4 * sizeof(double));
+  if (!widths || !font_bbox)
+  {
+    free(widths);
+    free(font_bbox);
+    widths = nullptr;
+    font_bbox = nullptr;
+    throw std::runtime_error("Unable to allocate the TrueType font metrics");
+  }
+
   ttf->get_bbox(font_bbox);
 
   font_bbox[0] *= scale;
@@ -189,16 +198,21 @@ PADDLEFISH_ONLY_TRUETYPE(
 
 const std::string Font::get_file_name() const
 {
-  return ttf->get_file_name();
+  return ttf ? ttf->get_file_name() : std::string();
 }
 
 const std::string Font::get_font_program() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  if (embedding != NOT_EMBEDDED)
-    return std::string(reinterpret_cast<const char*>(ttf->get_font_data()));
-  else
+  if (embedding == NOT_EMBEDDED || !ttf)
     return std::string();
+
+  const unsigned char *data = ttf->get_font_data();
+  const std::size_t size = ttf->get_font_size();
+  if (!data || size == 0)
+    return std::string();
+
+  return std::string(reinterpret_cast<const char*>(data), size);
 )
 }
 

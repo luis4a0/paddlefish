@@ -18,12 +18,18 @@
 #ifndef PADDLEFISH_TRUETYPE_H
 #define PADDLEFISH_TRUETYPE_H
 
-#ifdef PADDLEFISH_USE_STB_TRUETYPE
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+#ifdef PADDLEFISH_USE_STB_TRUETYPE
 #include <stb_truetype.h>
 #define PADDLEFISH_ONLY_TRUETYPE(code) code
 #else
-#include <stdexcept>
 typedef void* stbtt_fontinfo;
 #define PADDLEFISH_ONLY_TRUETYPE(code) \
 throw std::runtime_error("TrueType fonts are not supported");
@@ -31,16 +37,11 @@ throw std::runtime_error("TrueType fonts are not supported");
 
 #ifdef PADDLEFISH_WINDOWS
 #define PADDLEFISH_FOPEN(source, file, mode) \
-    fopen_s(&source, file, "rb");
+    (fopen_s(&(source), (file), (mode)) == 0 ? (source) : nullptr)
 #else
 #define PADDLEFISH_FOPEN(source, file, mode) \
-    source = fopen(file, "rb");
+    ((source) = fopen((file), (mode)))
 #endif
-
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <memory>
 
 namespace paddlefish {
 
@@ -50,11 +51,17 @@ typedef typename std::shared_ptr<TrueTypeFont> TrueTypeFontPtr;
 class TrueTypeFont
 {
   public:
-  TrueTypeFont(std::filesystem::path& file, int index = 0);
+  TrueTypeFont(std::filesystem::path file, int index = 0);
   ~TrueTypeFont();
+
+  TrueTypeFont(const TrueTypeFont&) = delete;
+  TrueTypeFont& operator=(const TrueTypeFont&) = delete;
+  TrueTypeFont(TrueTypeFont&&) = delete;
+  TrueTypeFont& operator=(TrueTypeFont&&) = delete;
 
   std::string get_file_name() const;
   const unsigned char*  get_font_data() const;
+  std::size_t get_font_size() const;
   std::string get_font_name() const;
 
   // PDF character codes covered by the generated font dictionaries. Paddlefish
@@ -76,9 +83,10 @@ class TrueTypeFont
   int get_stemv() const;
 
   private:
-  std::filesystem::path& file_path;
-  const unsigned char* font_data;
-  [[ maybe_unused ]] stbtt_fontinfo font_info;
+  std::filesystem::path file_path;
+  const unsigned char* font_data = nullptr;
+  std::size_t font_data_size = 0;
+  [[ maybe_unused ]] stbtt_fontinfo font_info{};
 };
 } // namespace paddlefish
 

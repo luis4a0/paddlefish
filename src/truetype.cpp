@@ -17,8 +17,12 @@
 
 #include <paddlefish/truetype.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
+#include <system_error>
+#include <utility>
 
 // The following only expands to the implementation of the functions of the
 // STB TrueType library.
@@ -329,32 +333,556 @@ std::string font_name_from_table(const stbtt_fontinfo &font_info,
   return best_name;
 }
 
+constexpr uint32_t make_tag(char a, char b, char c, char d)
+{
+  return (static_cast<uint32_t>(static_cast<unsigned char>(a)) << 24) |
+    (static_cast<uint32_t>(static_cast<unsigned char>(b)) << 16) |
+    (static_cast<uint32_t>(static_cast<unsigned char>(c)) << 8) |
+    static_cast<uint32_t>(static_cast<unsigned char>(d));
+}
+
+constexpr uint32_t tag_cmap = make_tag('c', 'm', 'a', 'p');
+constexpr uint32_t tag_glyf = make_tag('g', 'l', 'y', 'f');
+constexpr uint32_t tag_head = make_tag('h', 'e', 'a', 'd');
+constexpr uint32_t tag_hhea = make_tag('h', 'h', 'e', 'a');
+constexpr uint32_t tag_hmtx = make_tag('h', 'm', 't', 'x');
+constexpr uint32_t tag_loca = make_tag('l', 'o', 'c', 'a');
+constexpr uint32_t tag_maxp = make_tag('m', 'a', 'x', 'p');
+constexpr uint32_t tag_otto = make_tag('O', 'T', 'T', 'O');
+constexpr uint32_t tag_true = make_tag('t', 'r', 'u', 'e');
+constexpr uint32_t tag_ttcf = make_tag('t', 't', 'c', 'f');
+constexpr uint32_t tag_typ1 = make_tag('t', 'y', 'p', '1');
+
+struct TableRange
+{
+  uint32_t offset = 0;
+  uint32_t length = 0;
+  bool present = false;
+};
+
+struct SfntTables
+{
+  TableRange cmap;
+  TableRange glyf;
+  TableRange head;
+  TableRange hhea;
+  TableRange hmtx;
+  TableRange loca;
+  TableRange maxp;
+};
+
+bool range_within(std::size_t offset, std::size_t length, std::size_t size)
+{
+  return offset <= size && length <= size - offset;
+}
+
+bool is_sfnt_signature(uint32_t signature)
+{
+  // Match the signatures accepted by STB. CFF-only OpenType fonts are rejected
+  // later because paddlefish embeds TrueType outlines as a FontFile2 stream.
+  return signature == 0x00010000u || signature == 0x31000000u ||
+    signature == tag_true || signature == tag_otto || signature == tag_typ1;
+}
+
+bool validate_cmap_subtable(const unsigned char *data, std::size_t size,
+                            std::size_t subtable, std::size_t available,
+                            std::string &error)
+{
+  uint16_t format = 0;
+  if (available < 2 || !read_u16(data, size, subtable, format))
+  {
+    error = "invalid cmap subtable";
+    return false;
+  }
+
+  if (format == 0)
+  {
+    uint16_t length = 0;
+    if (available < 6 || !read_u16(data, size, subtable + 2, length) ||
+        length < 6 || length > available)
+    {
+      error = "invalid cmap format 0 subtable";
+      return false;
+    }
+  }
+  else if (format == 4)
+  {
+    if (available < 16)
+    {
+      error = "invalid cmap format 4 subtable";
+      return false;
+    }
+
+    uint16_t seg_count_x2 = 0;
+    uint16_t search_range = 0;
+    uint16_t entry_selector = 0;
+    uint16_t range_shift = 0;
+    if (!read_u16(data, size, subtable + 6, seg_count_x2) ||
+        !read_u16(data, size, subtable + 8, search_range) ||
+        !read_u16(data, size, subtable + 10, entry_selector) ||
+        !read_u16(data, size, subtable + 12, range_shift) ||
+        seg_count_x2 == 0 || (seg_count_x2 & 1) != 0)
+    {
+      error = "invalid cmap format 4 header";
+      return false;
+    }
+
+    const std::size_t seg_count = seg_count_x2 / 2;
+    if (seg_count > (available - 16) / 8 ||
+        (search_range & 1) != 0 ||
+        search_range > 2 * seg_count ||
+        range_shift > seg_count ||
+        entry_selector > 16)
+    {
+      error = "invalid cmap format 4 arrays";
+      return false;
+    }
+
+    const std::size_t start_count = 16 + 2 * seg_count;
+    const std::size_t id_range_offset = 16 + 6 * seg_count;
+
+    for (std::size_t i = 0; i < seg_count; ++i)
+    {
+      uint16_t start = 0;
+      uint16_t end = 0;
+      uint16_t offset = 0;
+      if (!read_u16(data, size, subtable + start_count + 2 * i, start) ||
+          !read_u16(data, size, subtable + 14 + 2 * i, end) ||
+          !read_u16(data, size, subtable + id_range_offset + 2 * i, offset))
+      {
+        error = "invalid cmap format 4 segment";
+        return false;
+      }
+
+      if (start > end || offset == 0)
+        continue;
+
+      const std::size_t glyph_offset =
+        id_range_offset + 2 * i + offset + 2 * (end - start);
+      if (glyph_offset > available || available - glyph_offset < 2)
+      {
+        error = "invalid cmap format 4 glyph array";
+        return false;
+      }
+    }
+  }
+  else if (format == 6)
+  {
+    uint16_t count = 0;
+    if (available < 10 || !read_u16(data, size, subtable + 8, count) ||
+        count > (available - 10) / 2)
+    {
+      error = "invalid cmap format 6 subtable";
+      return false;
+    }
+  }
+  else if (format == 12 || format == 13)
+  {
+    uint32_t group_count = 0;
+    if (available < 16 ||
+        !read_u32(data, size, subtable + 12, group_count) ||
+        group_count > (available - 16) / 12)
+    {
+      error = "invalid cmap format 12/13 subtable";
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool validate_cmap(const unsigned char *data, std::size_t size,
+                   const TableRange &cmap, std::string &error)
+{
+  if (cmap.length < 4)
+  {
+    error = "invalid cmap table";
+    return false;
+  }
+
+  uint16_t record_count = 0;
+  if (!read_u16(data, size, cmap.offset + 2, record_count) ||
+      record_count > (cmap.length - 4) / 8)
+  {
+    error = "invalid cmap record array";
+    return false;
+  }
+
+  bool has_supported_encoding = false;
+  for (std::size_t i = 0; i < record_count; ++i)
+  {
+    const std::size_t record = cmap.offset + 4 + 8 * i;
+    uint16_t platform_id = 0;
+    uint16_t encoding_id = 0;
+    uint32_t offset = 0;
+    if (!read_u16(data, size, record, platform_id) ||
+        !read_u16(data, size, record + 2, encoding_id) ||
+        !read_u32(data, size, record + 4, offset))
+    {
+      error = "invalid cmap encoding record";
+      return false;
+    }
+
+    const bool supported =
+      platform_id == STBTT_PLATFORM_ID_UNICODE ||
+      (platform_id == STBTT_PLATFORM_ID_MICROSOFT &&
+       (encoding_id == STBTT_MS_EID_UNICODE_BMP ||
+        encoding_id == STBTT_MS_EID_UNICODE_FULL ||
+        encoding_id == STBTT_MS_EID_SYMBOL));
+
+    if (!supported)
+      continue;
+
+    if (offset > cmap.length)
+    {
+      error = "invalid cmap subtable offset";
+      return false;
+    }
+
+    if (!validate_cmap_subtable(data, size, cmap.offset + offset,
+                                cmap.length - offset, error))
+      return false;
+
+    has_supported_encoding = true;
+  }
+
+  if (!has_supported_encoding)
+  {
+    error = "cmap table has no supported encoding";
+    return false;
+  }
+
+  return true;
+}
+
+bool validate_table_directory(const unsigned char *data, std::size_t size,
+                              std::size_t font_start, SfntTables &tables,
+                              std::string &error)
+{
+  if (!range_within(font_start, 12, size))
+  {
+    error = "truncated sfnt header";
+    return false;
+  }
+
+  uint16_t table_count = 0;
+  if (!read_u16(data, size, font_start + 4, table_count) ||
+      table_count == 0)
+  {
+    error = "missing sfnt table directory";
+    return false;
+  }
+
+  const std::size_t directory = font_start + 12;
+  if (table_count > (size - directory) / 16)
+  {
+    error = "truncated sfnt table directory";
+    return false;
+  }
+
+  for (std::size_t i = 0; i < table_count; ++i)
+  {
+    const std::size_t record = directory + 16 * i;
+    uint32_t tag = 0;
+    uint32_t offset = 0;
+    uint32_t length = 0;
+    if (!read_u32(data, size, record, tag) ||
+        !read_u32(data, size, record + 8, offset) ||
+        !read_u32(data, size, record + 12, length) ||
+        !range_within(offset, length, size))
+    {
+      error = "invalid sfnt table record";
+      return false;
+    }
+
+    TableRange *table = nullptr;
+    if (tag == tag_cmap)
+      table = &tables.cmap;
+    else if (tag == tag_glyf)
+      table = &tables.glyf;
+    else if (tag == tag_head)
+      table = &tables.head;
+    else if (tag == tag_hhea)
+      table = &tables.hhea;
+    else if (tag == tag_hmtx)
+      table = &tables.hmtx;
+    else if (tag == tag_loca)
+      table = &tables.loca;
+    else if (tag == tag_maxp)
+      table = &tables.maxp;
+
+    if (table && !table->present)
+    {
+      table->offset = offset;
+      table->length = length;
+      table->present = true;
+    }
+  }
+
+  return true;
+}
+
+bool validate_required_tables(const unsigned char *data, std::size_t size,
+                              const SfntTables &tables, std::string &error)
+{
+  if (!tables.cmap.present)
+  {
+    error = "missing cmap table";
+    return false;
+  }
+  if (!tables.head.present)
+  {
+    error = "missing head table";
+    return false;
+  }
+  if (!tables.hhea.present)
+  {
+    error = "missing hhea table";
+    return false;
+  }
+  if (!tables.hmtx.present)
+  {
+    error = "missing hmtx table";
+    return false;
+  }
+  if (!tables.maxp.present)
+  {
+    error = "missing maxp table";
+    return false;
+  }
+  if (!tables.loca.present || !tables.glyf.present)
+  {
+    error = "CFF outlines are not supported";
+    return false;
+  }
+
+  if (tables.head.length < 54)
+  {
+    error = "truncated head table";
+    return false;
+  }
+  if (tables.hhea.length < 36)
+  {
+    error = "truncated hhea table";
+    return false;
+  }
+  if (tables.maxp.length < 6)
+  {
+    error = "truncated maxp table";
+    return false;
+  }
+
+  uint16_t units_per_em = 0;
+  uint16_t index_to_loc_format = 0;
+  uint16_t number_of_h_metrics = 0;
+  uint16_t glyph_count = 0;
+
+  if (!read_u16(data, size, tables.head.offset + 18, units_per_em) ||
+      !read_u16(data, size, tables.head.offset + 50, index_to_loc_format) ||
+      !read_u16(data, size, tables.hhea.offset + 34, number_of_h_metrics) ||
+      !read_u16(data, size, tables.maxp.offset + 4, glyph_count) ||
+      units_per_em == 0 || index_to_loc_format > 1 ||
+      number_of_h_metrics == 0 || glyph_count == 0)
+  {
+    error = "invalid sfnt metrics";
+    return false;
+  }
+
+  const std::size_t long_metrics =
+    std::min<std::size_t>(number_of_h_metrics, glyph_count);
+  const std::size_t hmtx_length =
+    4 * long_metrics + 2 * (glyph_count - long_metrics);
+  if (hmtx_length > tables.hmtx.length)
+  {
+    error = "truncated hmtx table";
+    return false;
+  }
+
+  const std::size_t loca_entry_size = index_to_loc_format == 0 ? 2 : 4;
+  const std::size_t loca_length = (glyph_count + 1) * loca_entry_size;
+  if (loca_length > tables.loca.length)
+  {
+    error = "truncated loca table";
+    return false;
+  }
+
+  uint32_t previous_offset = 0;
+  for (std::size_t i = 0; i <= glyph_count; ++i)
+  {
+    uint32_t glyph_offset = 0;
+    if (index_to_loc_format == 0)
+    {
+      uint16_t short_offset = 0;
+      if (!read_u16(data, size, tables.loca.offset + 2 * i,
+                    short_offset))
+      {
+        error = "invalid loca entry";
+        return false;
+      }
+      glyph_offset = 2u * short_offset;
+    }
+    else if (!read_u32(data, size, tables.loca.offset + 4 * i,
+                       glyph_offset))
+    {
+      error = "invalid loca entry";
+      return false;
+    }
+
+    if (glyph_offset < previous_offset ||
+        glyph_offset > tables.glyf.length ||
+        (i > 0 && glyph_offset != previous_offset &&
+         (previous_offset > tables.glyf.length ||
+          tables.glyf.length - previous_offset < 10)))
+    {
+      error = "invalid loca or glyf table";
+      return false;
+    }
+
+    previous_offset = glyph_offset;
+  }
+
+  return validate_cmap(data, size, tables.cmap, error);
+}
+
+bool validate_font(const unsigned char *data, std::size_t size, int index,
+                   int &font_offset, std::string &error)
+{
+  if (size > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+  {
+    error = "font file is too large";
+    return false;
+  }
+  if (size < 12)
+  {
+    error = "font file is too small";
+    return false;
+  }
+
+  uint32_t signature = 0;
+  if (!read_u32(data, size, 0, signature))
+  {
+    error = "truncated font header";
+    return false;
+  }
+
+  std::size_t font_start = 0;
+  if (is_sfnt_signature(signature))
+  {
+    if (index != 0)
+    {
+      error = "font index is out of range";
+      return false;
+    }
+  }
+  else if (signature == tag_ttcf)
+  {
+    uint32_t version = 0;
+    uint32_t font_count = 0;
+    if (!read_u32(data, size, 4, version) ||
+        (version != 0x00010000u && version != 0x00020000u) ||
+        !read_u32(data, size, 8, font_count) ||
+        font_count == 0 || font_count > (size - 12) / 4 ||
+        index < 0 || static_cast<uint32_t>(index) >= font_count)
+    {
+      error = "invalid font collection header";
+      return false;
+    }
+
+    if (!read_u32(data, size, 12 + 4 * static_cast<std::size_t>(index),
+                  signature) ||
+        signature > size)
+    {
+      error = "invalid font collection offset";
+      return false;
+    }
+
+    font_start = signature;
+    if (!range_within(font_start, 12, size) ||
+        !read_u32(data, size, font_start, signature) ||
+        !is_sfnt_signature(signature))
+    {
+      error = "invalid font collection member";
+      return false;
+    }
+  }
+  else
+  {
+    error = "unrecognized font signature";
+    return false;
+  }
+
+  SfntTables tables;
+  if (!validate_table_directory(data, size, font_start, tables, error) ||
+      !validate_required_tables(data, size, tables, error))
+    return false;
+
+  font_offset = static_cast<int>(font_start);
+  return true;
+}
+
 } // namespace
 #endif
 
-paddlefish::TrueTypeFont::TrueTypeFont(std::filesystem::path& file, int index) :
-file_path(file)
+paddlefish::TrueTypeFont::TrueTypeFont(std::filesystem::path file, int index) :
+file_path(std::move(file))
 {
-PADDLEFISH_ONLY_TRUETYPE(
-  auto file_size = std::filesystem::file_size(file);
-  font_data =
-    (const unsigned char*)malloc(file_size * sizeof(const unsigned char));
+#ifdef PADDLEFISH_USE_STB_TRUETYPE
+  const std::string path = file_path.generic_string();
+  auto fail = [this, &path](const std::string &message)
+  {
+    std::free(const_cast<unsigned char*>(font_data));
+    font_data = nullptr;
+    font_data_size = 0;
+    throw std::runtime_error(message + ": " + path);
+  };
 
-  FILE *source;
-  auto fd = PADDLEFISH_FOPEN(source, file.generic_string().c_str(), "rb");
-  fread((void*)font_data, 1, file_size, source);
-  fclose(fd);
+  std::error_code error;
+  const auto file_size = std::filesystem::file_size(file_path, error);
+  if (error)
+    fail("Unable to get the TrueType font size");
 
-  if (!stbtt_InitFont(&font_info,
-                      font_data,
-                      stbtt_GetFontOffsetForIndex(font_data, index)))
-    throw std::runtime_error("Error initializing TrueType font");
-)
+  if (file_size == 0 ||
+      file_size > std::numeric_limits<std::size_t>::max())
+    fail("Invalid TrueType font size");
+
+  const std::size_t size = static_cast<std::size_t>(file_size);
+  if (size < 12)
+    fail("TrueType font is too small");
+
+  font_data = static_cast<const unsigned char*>(std::malloc(size));
+  if (!font_data)
+    fail("Unable to allocate the TrueType font buffer");
+
+  FILE *source = nullptr;
+  FILE *fd = PADDLEFISH_FOPEN(source, path.c_str(), "rb");
+  if (!fd)
+    fail("Unable to open the TrueType font");
+
+  const std::size_t bytes_read =
+    std::fread(const_cast<unsigned char*>(font_data), 1, size, fd);
+  const int close_result = std::fclose(fd);
+  if (bytes_read != size || close_result != 0)
+    fail("Unable to read the TrueType font");
+
+  font_data_size = size;
+
+  int font_offset = 0;
+  std::string structure_error;
+  if (!validate_font(font_data, font_data_size, index, font_offset,
+                     structure_error))
+    fail("Invalid TrueType font (" + structure_error + ")");
+
+  if (!stbtt_InitFont(&font_info, font_data, font_offset))
+    fail("Error initializing the TrueType font");
+#else
+  (void)index;
+  throw std::runtime_error("TrueType fonts are not supported");
+#endif
 }
 
 paddlefish::TrueTypeFont::~TrueTypeFont()
 {
-  free((void*)font_data);
+  std::free(const_cast<unsigned char*>(font_data));
 }
 
 std::string paddlefish::TrueTypeFont::get_file_name() const
@@ -367,13 +895,15 @@ const unsigned char* paddlefish::TrueTypeFont::get_font_data() const
   return font_data;
 }
 
+std::size_t paddlefish::TrueTypeFont::get_font_size() const
+{
+  return font_data_size;
+}
+
 std::string paddlefish::TrueTypeFont::get_font_name() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  const std::string name =
-    font_name_from_table(font_info,
-                         static_cast<size_t>(
-                           std::filesystem::file_size(file_path)));
+  const std::string name = font_name_from_table(font_info, font_data_size);
 
   if (!name.empty())
     return name;
@@ -396,7 +926,11 @@ wchar_t paddlefish::TrueTypeFont::get_last_char() const
 uint16_t paddlefish::TrueTypeFont::get_glyph_index(uint16_t c) const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  return stbtt_FindGlyphIndex(&font_info, c);
+  const int glyph_index = stbtt_FindGlyphIndex(&font_info, c);
+  if (glyph_index <= 0 || glyph_index >= font_info.numGlyphs)
+    return 0;
+
+  return static_cast<uint16_t>(glyph_index);
 )
 }
 
@@ -448,7 +982,7 @@ void paddlefish::TrueTypeFont::get_widths(wchar_t first_char,
 PADDLEFISH_ONLY_TRUETYPE(
   for (wchar_t c = first_char; c <= last_char; ++c)
   {
-    const int glyph_index = stbtt_FindGlyphIndex(&font_info, c);
+    const int glyph_index = get_glyph_index(static_cast<uint16_t>(c));
 
     if (glyph_index == 0)
     {
@@ -477,15 +1011,19 @@ int paddlefish::TrueTypeFont::get_italic_angle() const
 int paddlefish::TrueTypeFont::get_cap_height() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  int cap_e_height;
-  int ret;
+  int cap_e_height = 0;
 
-  ret =
-    stbtt_GetCodepointBox(&font_info, 'E', NULL, NULL, NULL, &cap_e_height) ||
-    stbtt_GetCodepointBox(&font_info, 'F', NULL, NULL, NULL, &cap_e_height) ||
-    stbtt_GetCodepointBox(&font_info, 'I', NULL, NULL, NULL, &cap_e_height);
+  auto get_height = [&](uint16_t c) -> int
+  {
+    const int glyph_index = get_glyph_index(c);
+    if (glyph_index == 0)
+      return 0;
 
-  if (ret)
+    return stbtt_GetGlyphBox(&font_info, glyph_index, NULL, NULL, NULL,
+                             &cap_e_height);
+  };
+
+  if (get_height('E') || get_height('F') || get_height('I'))
     return cap_e_height;
 
   return 0;
