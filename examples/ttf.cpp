@@ -21,12 +21,7 @@
 #include <fstream>
 #include <iostream>
 
-#ifndef PADDLEFISH_EXAMPLE_FONT
-#define PADDLEFISH_EXAMPLE_FONT \
-  "3rd-party/opensans/fonts/ttf/OpenSans-Regular.ttf"
-#endif
-
-int main()
+int main(int, char **argv)
 {
   paddlefish::DocumentPtr d(new paddlefish::Document());
 
@@ -37,7 +32,16 @@ int main()
   paddlefish::PagePtr p(new paddlefish::Page());
   p->set_mediabox(0, 0, MILIMETERS(40), MILIMETERS(25));
 
-  std::filesystem::path font_file(PADDLEFISH_EXAMPLE_FONT);
+  // The font is copied next to the example by CMake, both in the build tree
+  // and when the example is installed.
+  std::filesystem::path font_file =
+    std::filesystem::path(argv[0]).parent_path() / "OpenSans-Regular.ttf";
+
+  if (!std::filesystem::exists(font_file))
+  {
+    std::cerr << "Open Sans font not found: " << font_file << '\n';
+    return 2;
+  }
 
   // Create a pointer to the font.
   paddlefish::TrueTypeFontPtr ttf_ptr(new paddlefish::TrueTypeFont(font_file));

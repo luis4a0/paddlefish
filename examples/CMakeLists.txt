@@ -33,8 +33,18 @@ if (PADDLEFISH_USE_STB_TRUETYPE)
                 "Open Sans font not found. Run: git submodule update --init --recursive")
     endif()
 
-    target_compile_definitions(ttf PRIVATE
-                               PADDLEFISH_EXAMPLE_FONT="${PADDLEFISH_EXAMPLE_FONT}")
+    add_custom_command(
+        TARGET ttf POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${PADDLEFISH_EXAMPLE_FONT}"
+                "$<TARGET_FILE_DIR:ttf>/OpenSans-Regular.ttf"
+        COMMENT "Copying Open Sans next to the ttf example")
+
+    install(FILES "${PADDLEFISH_EXAMPLE_FONT}"
+            DESTINATION share/paddlefish/examples)
+    install(FILES "${CMAKE_SOURCE_DIR}/3rd-party/opensans/OFL.txt"
+            DESTINATION share/paddlefish/examples
+            RENAME OpenSans-OFL.txt)
 endif (PADDLEFISH_USE_STB_TRUETYPE)
 
 install(TARGETS ${EXAMPLES} DESTINATION share/paddlefish/examples)
