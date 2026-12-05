@@ -80,22 +80,31 @@ std::string default_map()
 std::string create_map(TrueTypeFontPtr font)
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  const size_t first_char = font->get_first_char();
-  const size_t last_char = font->get_last_char();
+  if (!font)
+    return std::string();
+
+  const long first_char = static_cast<long>(font->get_first_char());
+  const long last_char = static_cast<long>(font->get_last_char());
+  if (last_char < first_char || last_char < 0)
+    return std::string();
 
   // Initially, the map is empty, that is, full of zeros.
-  std::string map(2 * (last_char + 1), (unsigned char)0x00);
+  std::string map(2 * (static_cast<std::size_t>(last_char) + 1),
+                  static_cast<char>(0x00));
 
   // The map is filled as indicated in the PDF reference, version 1.4,
   // page 339 (see the entry CIDToGIDMap in table 5.13).
-  for (size_t c = first_char; c <= last_char; ++c)
+  for (long c = first_char; c <= last_char; ++c)
   {
-    uint16_t glyph_index = font->get_glyph_index(c);
-    if (glyph_index != (uint16_t)0)
+    const uint16_t glyph_index =
+      font->get_glyph_index(static_cast<uint16_t>(c));
+    if (glyph_index != static_cast<uint16_t>(0))
     {
+      const std::size_t index = static_cast<std::size_t>(c);
+
       // We need to split the returned index in two bytes.
-      map[2 * c    ] = (unsigned char)(glyph_index / 0x100);
-      map[2 * c + 1] = (unsigned char)(glyph_index % 0x100);
+      map[2 * index    ] = static_cast<unsigned char>(glyph_index / 0x100);
+      map[2 * index + 1] = static_cast<unsigned char>(glyph_index % 0x100);
     }
   }
 

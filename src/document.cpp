@@ -25,8 +25,10 @@
 
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 
 namespace paddlefish {
 
@@ -104,22 +106,16 @@ PADDLEFISH_ONLY_TRUETYPE(
 
   if (f->get_embedding() != NOT_EMBEDDED)
   {
-    std::string filename = f->get_file_name();
-
-    // First we try to get the file name. If we manage to do it, then
-    // we directly set to deflate the file into the output PDF.
-    if (filename != "")
+    // Embed the bytes that were read and validated when the font was loaded.
+    // Do not re-read the file here: the file could have changed since the
+    // validation, and the PDF must contain exactly the validated program.
+    const std::string font_program = f->get_font_program();
+    if (!font_program.empty())
     {
-      f->set_font_file_ref(add_custom_stream_from_file(filename, "", embed));
-    }
-    else
-    {
-      // Otherwise, we try to read the font program and copy it.
-      std::string font_program = f->get_font_program();
-      if (!font_program.empty())
-      {
-        f->set_font_file_ref(add_custom_stream(font_program, ""));
-      }
+      f->set_font_file_ref(add_custom_stream(
+        font_program,
+        "   /Length1 " + util::to_str(font_program.size()),
+        embed));
     }
   }
 
@@ -154,22 +150,16 @@ PADDLEFISH_ONLY_TRUETYPE(
 
   if (f->get_embedding() != NOT_EMBEDDED)
   {
-    std::string filename = f->get_file_name();
-
-    // First we try to get the file name. If we manage to do it, then
-    // we directly set to deflate the file into the output PDF.
-    if (filename != "")
+    // Embed the bytes that were read and validated when the font was loaded.
+    // Do not re-read the file here: the file could have changed since the
+    // validation, and the PDF must contain exactly the validated program.
+    const std::string font_program = f->get_font_program();
+    if (!font_program.empty())
     {
-      f->set_font_file_ref(add_custom_stream_from_file(filename, "", embed));
-    }
-    else
-    {
-      // Otherwise, we try to read the font program and copy it.
-      std::string font_program = f->get_font_program();
-      if (!font_program.empty())
-      {
-        f->set_font_file_ref(add_custom_stream(font_program, ""));
-      }
+      f->set_font_file_ref(add_custom_stream(
+        font_program,
+        "   /Length1 " + util::to_str(font_program.size()),
+        embed));
     }
   }
 
@@ -679,10 +669,14 @@ unsigned Document::add_custom_stream(const std::string &strm,
                                      const std::string &extra_header,
                                      bool flate)
 {
+  if (strm.size() > std::numeric_limits<unsigned>::max() ||
+      extra_header.size() > std::numeric_limits<unsigned>::max())
+    throw std::length_error("A custom stream is too large");
+
   return add_custom_stream(strm.c_str(),
-                           (unsigned int)strm.length(),
+                           static_cast<unsigned>(strm.length()),
                            extra_header.c_str(),
-                           (unsigned int)extra_header.length(),
+                           static_cast<unsigned>(extra_header.length()),
                            flate);
 }
 

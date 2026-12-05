@@ -20,6 +20,7 @@
 
 #include "pdf_object.h"
 #include "truetype.h"
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -47,16 +48,15 @@ public:
   Font(const std::string &name);
 
   Font(Type font_type, TrueTypeFontPtr font, unsigned embed = EMBEDDED_FONT);
-  ~Font();
 
-  // Generate the random six capitals tag for the font. This is used only
+  // Generate a unique six-capitals tag for the font. This is used only
   // when the font is subset.
   const std::string generate_tag();
 
   // Get a string containing the widths of this font. If the font is
   // TrueType, then use the output as the /Widths array. If it is a
   // Type 2 CID font, then use the output as the /W array.
-  const std::string get_widths();
+  std::string get_widths() const;
 
   // Get a string containing the font descriptor object for this font.
   const std::string get_font_descriptor() const;
@@ -106,7 +106,7 @@ private:
   TrueTypeFontPtr ttf;
 
   // Some data needed for the font dictionary.
-  wchar_t first_char = 0, last_char = 0;
+  uint16_t first_char = 0, last_char = 0;
 
   [[maybe_unused]] float scale = 0;
   unsigned widths_ref = 0, font_descriptor_ref = 0, font_file_ref = 0,
@@ -116,10 +116,9 @@ private:
   [[maybe_unused]] double ppEm = 0;
 
   // Some data needed for the font descriptor dictionary.
-  [[maybe_unused]] double *font_bbox = nullptr;
-  [[maybe_unused]] double italic_angle = 0, ascent = 0, descent = 0,
+  [[maybe_unused]] std::array<double, 4> font_bbox{};
+  double italic_angle = 0, ascent = 0, descent = 0,
     leading = 0, cap_height = 0, stem_v = 0;
-  [[maybe_unused]] long *widths = nullptr;
 };
 
 } // namespace paddlefish

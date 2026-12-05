@@ -42,29 +42,28 @@ std::string deflate_buffer(const char *buffer, unsigned length)
   z_stream z_str;
   memset(&z_str, 0, sizeof(z_str));
 
-  deflateInit(&z_str, Z_BEST_COMPRESSION);
+  if (deflateInit(&z_str, Z_BEST_COMPRESSION) != Z_OK)
+    throw std::runtime_error("error initializing deflate");
+
   z_str.next_in = (Bytef*)buffer;
   z_str.avail_in = length;
 
-  int ret_value;
-
-  // We allocate for output the input size.
-  // TODO: if this size doesn't work, then inform it so the
-  // user writes the data without using flate method.
-  char *out = (char*)malloc(length * sizeof(char));
-
+  unsigned char out[CHUNK];
   std::string retstr;
   retstr.reserve(length);
 
+  int ret_value;
   do {
-    z_str.next_out = reinterpret_cast<Bytef*>(out);
-    z_str.avail_out = sizeof(out);
+    z_str.next_out = out;
+    z_str.avail_out = CHUNK;
     ret_value = deflate(&z_str, Z_FINISH);
-    if (retstr.size()<z_str.total_out)
-      retstr.append(out, z_str.total_out - retstr.size());
+    retstr.append(reinterpret_cast<char*>(out), CHUNK - z_str.avail_out);
   } while (Z_OK == ret_value);
 
   deflateEnd(&z_str);
+
+  if (ret_value != Z_STREAM_END)
+    throw std::runtime_error("error deflating buffer");
 
   return retstr;
 }

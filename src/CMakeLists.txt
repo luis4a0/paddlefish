@@ -11,13 +11,13 @@ set_target_properties(paddlefish PROPERTIES SOVERSION ${PROJECT_VERSION_MAJOR})
 
 if(PADDLEFISH_USE_ZLIB)
     find_package(ZLIB REQUIRED)
-    add_definitions(-DPADDLEFISH_USE_ZLIB)
+    target_compile_definitions(paddlefish PRIVATE PADDLEFISH_USE_ZLIB)
     target_include_directories(paddlefish PRIVATE ${ZLIB_INCLUDE_DIR})
     target_link_libraries(paddlefish ${ZLIB_LIBRARY_RELEASE})
 endif(PADDLEFISH_USE_ZLIB)
 
 if (PADDLEFISH_USE_STB_TRUETYPE)
-    add_definitions(-DPADDLEFISH_USE_STB_TRUETYPE)
+    target_compile_definitions(paddlefish PUBLIC PADDLEFISH_USE_STB_TRUETYPE)
     target_include_directories(paddlefish PRIVATE ${CMAKE_SOURCE_DIR}/3rd-party/stb)
 endif (PADDLEFISH_USE_STB_TRUETYPE)
 

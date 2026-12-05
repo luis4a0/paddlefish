@@ -4,17 +4,12 @@ project(paddlefish_examples LANGUAGES CXX)
 set(EXAMPLES basic blank indexed pattern)
 
 if (PADDLEFISH_USE_STB_TRUETYPE)
-    add_definitions(-DPADDLEFISH_USE_STB_TRUETYPE)
     list(APPEND EXAMPLES ttf)
 endif (PADDLEFISH_USE_STB_TRUETYPE)
 
 foreach(EXAMPLE IN LISTS EXAMPLES)
     add_executable(${EXAMPLE} ${EXAMPLE}.cpp)
     target_link_libraries(${EXAMPLE} paddlefish)
-
-    if (PADDLEFISH_USE_STB_TRUETYPE)
-        target_include_directories(${EXAMPLE} PRIVATE ${CMAKE_SOURCE_DIR}/3rd-party/stb)
-    endif (PADDLEFISH_USE_STB_TRUETYPE)
 
     if(NOT WIN32)
         set_target_properties(${EXAMPLE}

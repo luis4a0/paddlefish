@@ -19,18 +19,18 @@
 #define PADDLEFISH_TRUETYPE_H
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #ifdef PADDLEFISH_USE_STB_TRUETYPE
-#include <stb_truetype.h>
 #define PADDLEFISH_ONLY_TRUETYPE(code) code
 #else
-typedef void* stbtt_fontinfo;
 #define PADDLEFISH_ONLY_TRUETYPE(code) \
 throw std::runtime_error("TrueType fonts are not supported");
 #endif
@@ -48,6 +48,11 @@ namespace paddlefish {
 class TrueTypeFont;
 typedef typename std::shared_ptr<TrueTypeFont> TrueTypeFontPtr;
 
+// Loads and validates a TrueType font so that it can be embedded in a PDF.
+//
+// The constructor checks the sfnt structure before initializing STB. That
+// preflight is a best-effort validation, not a security boundary: do not load
+// untrusted fonts (see README.md).
 class TrueTypeFont
 {
   public:
@@ -67,26 +72,32 @@ class TrueTypeFont
   // PDF character codes covered by the generated font dictionaries. Paddlefish
   // writes one-byte codes for simple fonts and two-byte Identity-H codes whose
   // low byte is the character code for CID fonts, so both use 0..255.
-  wchar_t get_first_char() const;
-  wchar_t get_last_char() const;
+  uint16_t get_first_char() const;
+  uint16_t get_last_char() const;
+
+  // Return the glyph index for Unicode code point c, or 0 when c is unmapped.
+  // Glyph index 0 is also the .notdef glyph, so callers cannot distinguish an
+  // unmapped code point from an explicit .notdef mapping.
   uint16_t get_glyph_index(uint16_t c) const;
   float get_scale() const;
   void get_bbox(double* font_bbox) const;
   void get_vmetrics(double* ascent, double* descent, double* line_gap) const;
 
   // Fill widths for the character-code range [first_char, last_char] with raw
-  // font units. The caller scales them to PDF's 1000-unit text space.
-  void get_widths(wchar_t first_char, wchar_t last_char, long* widths) const;
+  // font units. The caller scales them to PDF's 1000-unit text space. Code
+  // points without a mapped glyph get width 0. An inverted range is ignored.
+  void get_widths(uint16_t first_char, uint16_t last_char, long* widths) const;
   int get_flags() const;
-  int get_italic_angle() const;
+  double get_italic_angle() const;
   int get_cap_height() const;
   int get_stemv() const;
 
   private:
+  struct Impl;
+
   std::filesystem::path file_path;
-  const unsigned char* font_data = nullptr;
-  std::size_t font_data_size = 0;
-  [[ maybe_unused ]] stbtt_fontinfo font_info{};
+  std::vector<unsigned char> font_data;
+  std::unique_ptr<Impl> impl;
 };
 } // namespace paddlefish
 

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -341,6 +342,8 @@ constexpr uint32_t make_tag(char a, char b, char c, char d)
     static_cast<uint32_t>(static_cast<unsigned char>(d));
 }
 
+constexpr uint32_t tag_cff = make_tag('C', 'F', 'F', ' ');
+constexpr uint32_t tag_cff2 = make_tag('C', 'F', 'F', '2');
 constexpr uint32_t tag_cmap = make_tag('c', 'm', 'a', 'p');
 constexpr uint32_t tag_glyf = make_tag('g', 'l', 'y', 'f');
 constexpr uint32_t tag_head = make_tag('h', 'e', 'a', 'd');
@@ -348,7 +351,9 @@ constexpr uint32_t tag_hhea = make_tag('h', 'h', 'e', 'a');
 constexpr uint32_t tag_hmtx = make_tag('h', 'm', 't', 'x');
 constexpr uint32_t tag_loca = make_tag('l', 'o', 'c', 'a');
 constexpr uint32_t tag_maxp = make_tag('m', 'a', 'x', 'p');
+constexpr uint32_t tag_os2 = make_tag('O', 'S', '/', '2');
 constexpr uint32_t tag_otto = make_tag('O', 'T', 'T', 'O');
+constexpr uint32_t tag_post = make_tag('p', 'o', 's', 't');
 constexpr uint32_t tag_true = make_tag('t', 'r', 'u', 'e');
 constexpr uint32_t tag_ttcf = make_tag('t', 't', 'c', 'f');
 constexpr uint32_t tag_typ1 = make_tag('t', 'y', 'p', '1');
@@ -362,6 +367,7 @@ struct TableRange
 
 struct SfntTables
 {
+  TableRange cff;
   TableRange cmap;
   TableRange glyf;
   TableRange head;
@@ -369,6 +375,21 @@ struct SfntTables
   TableRange hmtx;
   TableRange loca;
   TableRange maxp;
+  TableRange os2;
+  TableRange post;
+};
+
+// Values taken from the tables that do not require STB to interpret. They
+// provide the font descriptor fields that STB does not expose.
+struct FontMetadata
+{
+  bool unicode_cmap = false;
+  bool italic = false;
+  bool bold = false;
+  bool fixed_pitch = false;
+  int weight_class = 400;
+  int cap_height = 0;
+  double italic_angle = 0;
 };
 
 bool range_within(std::size_t offset, std::size_t length, std::size_t size)
@@ -378,8 +399,10 @@ bool range_within(std::size_t offset, std::size_t length, std::size_t size)
 
 bool is_sfnt_signature(uint32_t signature)
 {
-  // Match the signatures accepted by STB. CFF-only OpenType fonts are rejected
-  // later because paddlefish embeds TrueType outlines as a FontFile2 stream.
+  // Match the signatures accepted by STB so that their sfnt directories can be
+  // parsed. OTTO and typ1 fonts use PostScript outlines and are rejected by
+  // validate_required_tables(): paddlefish embeds only TrueType (glyf)
+  // outlines as a FontFile2 stream.
   return signature == 0x00010000u || signature == 0x31000000u ||
     signature == tag_true || signature == tag_otto || signature == tag_typ1;
 }
@@ -492,7 +515,8 @@ bool validate_cmap_subtable(const unsigned char *data, std::size_t size,
 }
 
 bool validate_cmap(const unsigned char *data, std::size_t size,
-                   const TableRange &cmap, std::string &error)
+                   const TableRange &cmap, bool &has_unicode_encoding,
+                   std::string &error)
 {
   if (cmap.length < 4)
   {
@@ -543,7 +567,15 @@ bool validate_cmap(const unsigned char *data, std::size_t size,
                                 cmap.length - offset, error))
       return false;
 
+    const bool unicode =
+      platform_id == STBTT_PLATFORM_ID_UNICODE ||
+      (platform_id == STBTT_PLATFORM_ID_MICROSOFT &&
+       (encoding_id == STBTT_MS_EID_UNICODE_BMP ||
+        encoding_id == STBTT_MS_EID_UNICODE_FULL));
+
     has_supported_encoding = true;
+    if (unicode)
+      has_unicode_encoding = true;
   }
 
   if (!has_supported_encoding)
@@ -596,7 +628,9 @@ bool validate_table_directory(const unsigned char *data, std::size_t size,
     }
 
     TableRange *table = nullptr;
-    if (tag == tag_cmap)
+    if (tag == tag_cff || tag == tag_cff2)
+      table = &tables.cff;
+    else if (tag == tag_cmap)
       table = &tables.cmap;
     else if (tag == tag_glyf)
       table = &tables.glyf;
@@ -610,6 +644,10 @@ bool validate_table_directory(const unsigned char *data, std::size_t size,
       table = &tables.loca;
     else if (tag == tag_maxp)
       table = &tables.maxp;
+    else if (tag == tag_os2)
+      table = &tables.os2;
+    else if (tag == tag_post)
+      table = &tables.post;
 
     if (table && !table->present)
     {
@@ -623,8 +661,24 @@ bool validate_table_directory(const unsigned char *data, std::size_t size,
 }
 
 bool validate_required_tables(const unsigned char *data, std::size_t size,
-                              const SfntTables &tables, std::string &error)
+                              const SfntTables &tables, uint32_t signature,
+                              FontMetadata &metadata, std::string &error)
 {
+  // Paddlefish writes the font program as a FontFile2 stream, which only
+  // supports TrueType outlines. Detect PostScript outlines by signature or by
+  // the presence of a CFF table so that the error is not reported as a
+  // missing glyf/loca table.
+  if (signature == tag_otto || tables.cff.present)
+  {
+    error = "CFF outlines are not supported";
+    return false;
+  }
+  if (signature == tag_typ1)
+  {
+    error = "Type 1 outlines are not supported";
+    return false;
+  }
+
   if (!tables.cmap.present)
   {
     error = "missing cmap table";
@@ -652,7 +706,7 @@ bool validate_required_tables(const unsigned char *data, std::size_t size,
   }
   if (!tables.loca.present || !tables.glyf.present)
   {
-    error = "CFF outlines are not supported";
+    error = "missing glyf or loca table";
     return false;
   }
 
@@ -741,11 +795,71 @@ bool validate_required_tables(const unsigned char *data, std::size_t size,
     previous_offset = glyph_offset;
   }
 
-  return validate_cmap(data, size, tables.cmap, error);
+  return validate_cmap(data, size, tables.cmap, metadata.unicode_cmap, error);
+}
+
+void read_font_metadata(const unsigned char *data, std::size_t size,
+                        const SfntTables &tables, FontMetadata &metadata)
+{
+  uint16_t mac_style = 0;
+  if (tables.head.length >= 46 &&
+      read_u16(data, size, tables.head.offset + 44, mac_style))
+  {
+    metadata.bold = (mac_style & 0x01) != 0;
+    metadata.italic = (mac_style & 0x02) != 0;
+  }
+
+  if (tables.os2.present && tables.os2.length >= 78)
+  {
+    uint16_t version = 0;
+    uint16_t weight = 0;
+    uint16_t selection = 0;
+    if (read_u16(data, size, tables.os2.offset, version) &&
+        read_u16(data, size, tables.os2.offset + 4, weight) &&
+        read_u16(data, size, tables.os2.offset + 62, selection))
+    {
+      if (weight >= 1 && weight <= 1000)
+        metadata.weight_class = weight;
+      if ((selection & 0x01) != 0)
+        metadata.italic = true;
+      if ((selection & 0x20) != 0)
+        metadata.bold = true;
+
+      // sCapHeight was added in version 2 of the OS/2 table. It is a signed
+      // integer in font units.
+      uint16_t cap_height = 0;
+      if (version >= 2 && tables.os2.length >= 90 &&
+          read_u16(data, size, tables.os2.offset + 88, cap_height))
+      {
+        const int value = cap_height >= 0x8000 ?
+          static_cast<int>(cap_height) - 0x10000 :
+          static_cast<int>(cap_height);
+        if (value > 0)
+          metadata.cap_height = value;
+      }
+    }
+  }
+
+  if (tables.post.present && tables.post.length >= 16)
+  {
+    uint32_t angle = 0;
+    uint32_t fixed_pitch = 0;
+    if (read_u32(data, size, tables.post.offset + 4, angle) &&
+        read_u32(data, size, tables.post.offset + 12, fixed_pitch))
+    {
+      // italicAngle is a signed 16.16 fixed-point number.
+      const double units = angle >= 0x80000000u ?
+        static_cast<double>(angle) - 4294967296.0 :
+        static_cast<double>(angle);
+      metadata.italic_angle = units / 65536.0;
+      metadata.fixed_pitch = fixed_pitch != 0;
+    }
+  }
 }
 
 bool validate_font(const unsigned char *data, std::size_t size, int index,
-                   int &font_offset, std::string &error)
+                   int &font_offset, FontMetadata &metadata,
+                   std::string &error)
 {
   if (size > static_cast<std::size_t>(std::numeric_limits<int>::max()))
   {
@@ -788,15 +902,16 @@ bool validate_font(const unsigned char *data, std::size_t size, int index,
       return false;
     }
 
+    uint32_t member_offset = 0;
     if (!read_u32(data, size, 12 + 4 * static_cast<std::size_t>(index),
-                  signature) ||
-        signature > size)
+                  member_offset) ||
+        member_offset > size)
     {
       error = "invalid font collection offset";
       return false;
     }
 
-    font_start = signature;
+    font_start = member_offset;
     if (!range_within(font_start, 12, size) ||
         !read_u32(data, size, font_start, signature) ||
         !is_sfnt_signature(signature))
@@ -813,8 +928,11 @@ bool validate_font(const unsigned char *data, std::size_t size, int index,
 
   SfntTables tables;
   if (!validate_table_directory(data, size, font_start, tables, error) ||
-      !validate_required_tables(data, size, tables, error))
+      !validate_required_tables(data, size, tables, signature, metadata,
+                                error))
     return false;
+
+  read_font_metadata(data, size, tables, metadata);
 
   font_offset = static_cast<int>(font_start);
   return true;
@@ -823,16 +941,21 @@ bool validate_font(const unsigned char *data, std::size_t size, int index,
 } // namespace
 #endif
 
+struct paddlefish::TrueTypeFont::Impl
+{
+#ifdef PADDLEFISH_USE_STB_TRUETYPE
+  stbtt_fontinfo font_info{};
+  FontMetadata metadata;
+#endif
+};
+
 paddlefish::TrueTypeFont::TrueTypeFont(std::filesystem::path file, int index) :
 file_path(std::move(file))
 {
 #ifdef PADDLEFISH_USE_STB_TRUETYPE
   const std::string path = file_path.generic_string();
-  auto fail = [this, &path](const std::string &message)
+  auto fail = [&path](const std::string &message) -> void
   {
-    std::free(const_cast<unsigned char*>(font_data));
-    font_data = nullptr;
-    font_data_size = 0;
     throw std::runtime_error(message + ": " + path);
   };
 
@@ -849,9 +972,7 @@ file_path(std::move(file))
   if (size < 12)
     fail("TrueType font is too small");
 
-  font_data = static_cast<const unsigned char*>(std::malloc(size));
-  if (!font_data)
-    fail("Unable to allocate the TrueType font buffer");
+  font_data.resize(size);
 
   FILE *source = nullptr;
   FILE *fd = PADDLEFISH_FOPEN(source, path.c_str(), "rb");
@@ -859,20 +980,23 @@ file_path(std::move(file))
     fail("Unable to open the TrueType font");
 
   const std::size_t bytes_read =
-    std::fread(const_cast<unsigned char*>(font_data), 1, size, fd);
+    std::fread(font_data.data(), 1, size, fd);
   const int close_result = std::fclose(fd);
   if (bytes_read != size || close_result != 0)
     fail("Unable to read the TrueType font");
 
-  font_data_size = size;
+  impl = std::make_unique<Impl>();
 
+  FontMetadata metadata;
   int font_offset = 0;
   std::string structure_error;
-  if (!validate_font(font_data, font_data_size, index, font_offset,
+  if (!validate_font(font_data.data(), size, index, font_offset, metadata,
                      structure_error))
     fail("Invalid TrueType font (" + structure_error + ")");
 
-  if (!stbtt_InitFont(&font_info, font_data, font_offset))
+  impl->metadata = metadata;
+
+  if (!stbtt_InitFont(&impl->font_info, font_data.data(), font_offset))
     fail("Error initializing the TrueType font");
 #else
   (void)index;
@@ -880,10 +1004,7 @@ file_path(std::move(file))
 #endif
 }
 
-paddlefish::TrueTypeFont::~TrueTypeFont()
-{
-  std::free(const_cast<unsigned char*>(font_data));
-}
+paddlefish::TrueTypeFont::~TrueTypeFont() = default;
 
 std::string paddlefish::TrueTypeFont::get_file_name() const
 {
@@ -892,18 +1013,19 @@ std::string paddlefish::TrueTypeFont::get_file_name() const
 
 const unsigned char* paddlefish::TrueTypeFont::get_font_data() const
 {
-  return font_data;
+  return font_data.empty() ? nullptr : font_data.data();
 }
 
 std::size_t paddlefish::TrueTypeFont::get_font_size() const
 {
-  return font_data_size;
+  return font_data.size();
 }
 
 std::string paddlefish::TrueTypeFont::get_font_name() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  const std::string name = font_name_from_table(font_info, font_data_size);
+  const std::string name = font_name_from_table(impl->font_info,
+                                                font_data.size());
 
   if (!name.empty())
     return name;
@@ -913,12 +1035,12 @@ PADDLEFISH_ONLY_TRUETYPE(
 )
 }
 
-wchar_t paddlefish::TrueTypeFont::get_first_char() const
+uint16_t paddlefish::TrueTypeFont::get_first_char() const
 {
   return 0;
 }
 
-wchar_t paddlefish::TrueTypeFont::get_last_char() const
+uint16_t paddlefish::TrueTypeFont::get_last_char() const
 {
   return 255;
 }
@@ -926,8 +1048,8 @@ wchar_t paddlefish::TrueTypeFont::get_last_char() const
 uint16_t paddlefish::TrueTypeFont::get_glyph_index(uint16_t c) const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  const int glyph_index = stbtt_FindGlyphIndex(&font_info, c);
-  if (glyph_index <= 0 || glyph_index >= font_info.numGlyphs)
+  const int glyph_index = stbtt_FindGlyphIndex(&impl->font_info, c);
+  if (glyph_index <= 0 || glyph_index >= impl->font_info.numGlyphs)
     return 0;
 
   return static_cast<uint16_t>(glyph_index);
@@ -937,7 +1059,7 @@ PADDLEFISH_ONLY_TRUETYPE(
 float paddlefish::TrueTypeFont::get_scale() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  return stbtt_ScaleForMappingEmToPixels(&font_info, 1000.f);
+  return stbtt_ScaleForMappingEmToPixels(&impl->font_info, 1000.f);
 )
 }
 
@@ -949,7 +1071,7 @@ PADDLEFISH_ONLY_TRUETYPE(
   int x1 = 0;
   int y1 = 0;
 
-  stbtt_GetFontBoundingBox(&font_info, &x0, &y0, &x1, &y1);
+  stbtt_GetFontBoundingBox(&impl->font_info, &x0, &y0, &x1, &y1);
 
   font_bbox[0] = (double)x0;
   font_bbox[1] = (double)y0;
@@ -967,7 +1089,7 @@ PADDLEFISH_ONLY_TRUETYPE(
   int descent_int;
   int line_gap_int;
 
-  stbtt_GetFontVMetrics(&font_info, &ascent_int, &descent_int, &line_gap_int);
+  stbtt_GetFontVMetrics(&impl->font_info, &ascent_int, &descent_int, &line_gap_int);
 
   *ascent = (double)ascent_int;
   *descent = (double)descent_int;
@@ -975,56 +1097,82 @@ PADDLEFISH_ONLY_TRUETYPE(
 )
 }
 
-void paddlefish::TrueTypeFont::get_widths(wchar_t first_char,
-                                          wchar_t last_char,
+void paddlefish::TrueTypeFont::get_widths(uint16_t first_char,
+                                          uint16_t last_char,
                                           long* widths) const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  for (wchar_t c = first_char; c <= last_char; ++c)
+  if (last_char < first_char || !widths)
+    return;
+
+  const std::size_t offset = first_char;
+  for (unsigned int c = first_char; ; ++c)
   {
     const int glyph_index = get_glyph_index(static_cast<uint16_t>(c));
 
     if (glyph_index == 0)
     {
-      widths[c - first_char] = 0;
+      widths[c - offset] = 0;
     }
     else
     {
       int advance_width;
-      stbtt_GetGlyphHMetrics(&font_info, glyph_index, &advance_width, NULL);
-      widths[c - first_char] = (long)advance_width;
+      stbtt_GetGlyphHMetrics(&impl->font_info, glyph_index, &advance_width,
+                             NULL);
+      widths[c - offset] = (long)advance_width;
     }
+
+    if (c == last_char)
+      break;
   }
 )
 }
 
 int paddlefish::TrueTypeFont::get_flags() const
 {
-  return 4; // TODO
+PADDLEFISH_ONLY_TRUETYPE(
+  int flags = impl->metadata.unicode_cmap ? 32 : 4; // Nonsymbolic / Symbolic
+  if (impl->metadata.fixed_pitch)
+    flags |= 1;      // FixedPitch
+  if (impl->metadata.italic)
+    flags |= 64;     // Italic
+  if (impl->metadata.bold)
+    flags |= 1 << 18; // ForceBold
+  return flags;
+)
 }
 
-int paddlefish::TrueTypeFont::get_italic_angle() const
+double paddlefish::TrueTypeFont::get_italic_angle() const
 {
-  return -12; // TODO
+PADDLEFISH_ONLY_TRUETYPE(
+  return impl->metadata.italic_angle;
+)
 }
 
 int paddlefish::TrueTypeFont::get_cap_height() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  int cap_e_height = 0;
+  if (impl->metadata.cap_height > 0)
+    return impl->metadata.cap_height;
 
-  auto get_height = [&](uint16_t c) -> int
+  auto get_height = [&](uint16_t c, int &height) -> bool
   {
     const int glyph_index = get_glyph_index(c);
     if (glyph_index == 0)
-      return 0;
+      return false;
 
-    return stbtt_GetGlyphBox(&font_info, glyph_index, NULL, NULL, NULL,
-                             &cap_e_height);
+    height = 0;
+    if (!stbtt_GetGlyphBox(&impl->font_info, glyph_index, NULL, NULL, NULL,
+                           &height))
+      return false;
+
+    return height > 0;
   };
 
-  if (get_height('E') || get_height('F') || get_height('I'))
-    return cap_e_height;
+  int cap_height = 0;
+  if (get_height('E', cap_height) || get_height('F', cap_height) ||
+      get_height('I', cap_height))
+    return cap_height;
 
   return 0;
 )
@@ -1032,15 +1180,25 @@ PADDLEFISH_ONLY_TRUETYPE(
 
 int paddlefish::TrueTypeFont::get_stemv() const
 {
-  /* We need some heuristic for the StemV. We can use PDFlib-lite values, see
-  https://fossies.org/dox/PDFlib-Lite-7.0.5p3/ft__font_8h.html for reference:
-     FNT_STEMV_MIN   50
-     FNT_STEMV_LIGHT   71
-     FNT_STEMV_NORMAL   109
-     FNT_STEMV_MEDIUM   125
-     FNT_STEMV_SEMIBOLD   135
-     FNT_STEMV_BOLD   165
-     FNT_STEMV_EXTRABOLD   201
-     FNT_STEMV_BLACK   241 */
-  return 109; // TODO: get the heuristic based on the font name.
+PADDLEFISH_ONLY_TRUETYPE(
+  // Approximate the stem width from the OS/2 weight class, using the
+  // PDFlib-Lite values as references:
+  // https://fossies.org/dox/PDFlib-Lite-7.0.5p3/ft__font_8h.html
+  const int weight = impl->metadata.weight_class;
+  if (weight < 200)
+    return 50;   // Minimum
+  if (weight < 400)
+    return 71;   // Light
+  if (weight < 500)
+    return 109;  // Normal
+  if (weight < 600)
+    return 125;  // Medium
+  if (weight < 700)
+    return 135;  // Semibold
+  if (weight < 800)
+    return 165;  // Bold
+  if (weight < 900)
+    return 201;  // Extrabold
+  return 241;    // Black
+)
 }

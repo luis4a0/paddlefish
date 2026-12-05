@@ -113,26 +113,30 @@ std::string split_string(const std::string &s, unsigned split_columns)
 
 std::string format_name(const std::string &s)
 {
+  static const char digits[] = "0123456789ABCDEF";
+
   std::string r;
 
   r.reserve(s.length());
 
   for (size_t i = 0; i < s.length(); ++i)
   {
-    switch (s[i])
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    const bool escape =
+      c < 0x21 || c > 0x7e ||
+      c == '#' || c == '(' || c == ')' || c == '<' || c == '>' ||
+      c == '[' || c == ']' || c == '{' || c == '}' || c == '/' ||
+      c == '%';
+
+    if (escape)
     {
-      case ' ':
-        r += "#20";
-        break;
-      case '(':
-        r += "#28";
-        break;
-      case ')':
-        r+= "#29";
-        break;
-      default:
-        r += s[i];
-        break;
+      r += '#';
+      r += digits[c >> 4];
+      r += digits[c & 0x0f];
+    }
+    else
+    {
+      r += static_cast<char>(c);
     }
   }
 

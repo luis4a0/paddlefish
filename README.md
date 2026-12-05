@@ -63,12 +63,15 @@ are currently supported by paddlefish.
 
 The 14 standard Type 1 fonts are supported, as well as TrueType fonts through
 the [STB TrueType library](https://github.com/nothings/stb). The latter can be
-disabled with the `USE_STB_TRUETYPE` flag in CMake. Only fonts with `glyf`
-outlines are embedded; CFF-based OpenType fonts are rejected. Font subsetting
-is not currently supported but we plan to do this in the future.
+disabled with the `PADDLEFISH_USE_STB_TRUETYPE` flag in CMake. Only fonts with
+`glyf` outlines are embedded; CFF-based OpenType fonts (`OTTO`) and other
+PostScript-outline fonts (`typ1`) are rejected. Font subsetting is not
+currently supported but we plan to do this in the future.
 
-Font files are validated before being handed to STB, but STB does not offer a
-security guarantee, so do not pass untrusted font files to paddlefish.
+Font files are checked for structural consistency before being handed to STB.
+This is a best-effort preflight, not a security boundary: STB explicitly does
+not guarantee safety when parsing untrusted font files, so do not pass
+untrusted fonts to paddlefish.
 
 ## Graphics states
 

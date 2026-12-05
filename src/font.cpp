@@ -19,7 +19,10 @@
 #include <paddlefish/truetype.h>
 #include <paddlefish/util.h>
 
+#include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace paddlefish {
 
@@ -45,19 +48,7 @@ PADDLEFISH_ONLY_TRUETYPE(
   if (font_type != Font::Type::TRUE_TYPE && type != Font::Type::CID_TYPE_2)
     throw std::runtime_error("The font type must be TRUE_TYPE or CID_TYPE_2");
 
-  widths = (long*)malloc((last_char - first_char + 1) * sizeof(long));
-
-  font_bbox = (double*)malloc(4 * sizeof(double));
-  if (!widths || !font_bbox)
-  {
-    free(widths);
-    free(font_bbox);
-    widths = nullptr;
-    font_bbox = nullptr;
-    throw std::runtime_error("Unable to allocate the TrueType font metrics");
-  }
-
-  ttf->get_bbox(font_bbox);
+  ttf->get_bbox(font_bbox.data());
 
   font_bbox[0] *= scale;
   font_bbox[1] *= scale;
@@ -78,89 +69,89 @@ PADDLEFISH_ONLY_TRUETYPE(
 )
 }
 
-Font::~Font()
-{
-#ifdef PADDLEFISH_USE_STB_TRUETYPE
-if (type == paddlefish::Font::Type::TRUE_TYPE ||
-    type == paddlefish::Font::Type::CID_TYPE_2)
-{
-  free(widths);
-  free(font_bbox);
-}
-#endif
-}
-
 const std::string Font::generate_tag()
 {
-  std::string tag;
-  for (int i = 0; i < 6; ++i)
+  static std::atomic<unsigned long> next_tag{0};
+
+  unsigned long value = next_tag.fetch_add(1);
+  std::string tag(6, 'A');
+
+  for (std::size_t i = tag.size(); i > 0; --i)
   {
-    tag += 'A' + rand() % 26;
+    tag[i - 1] = static_cast<char>('A' + value % 26);
+    value /= 26;
   }
+
   return tag;
 }
 
-const std::string Font::get_widths()
+std::string Font::get_widths() const
 {
 PADDLEFISH_ONLY_TRUETYPE(
   // Construct an array of integers specifying the widths of all the glyphs in
   // the range [first_char, last_char].
   std::string widths_str("[ ");
 
-  ttf->get_widths(first_char, last_char, widths);
-
-  for (auto i = first_char; i <= last_char; ++i)
-    widths[i - first_char] =
-      (long)nearbyint((long double)widths[i - first_char] * scale);
-
-  switch (type)
+  if (last_char >= first_char)
   {
-    case Type::TRUE_TYPE:
-      widths_str += util::vector_to_string(widths, last_char - first_char + 1);
-      break;
+    const std::size_t width_count =
+      static_cast<std::size_t>(last_char) - first_char + 1;
+    std::vector<long> widths(width_count);
 
-    case Type::CID_TYPE_2:
+    ttf->get_widths(first_char, last_char, widths.data());
+
+    for (std::size_t i = 0; i < width_count; ++i)
+      widths[i] = (long)nearbyint((long double)widths[i] * scale);
+
+    switch (type)
     {
-      // Emit ranges of equal widths. Use format 2 for two or more consecutive
-      // CIDs and format 1 for isolated widths. Zero-width entries can be
-      // omitted because the default width is zero.
-      for (wchar_t c = first_char; c <= last_char; )
+      case Type::TRUE_TYPE:
+        widths_str += util::vector_to_string(widths.data(), widths.size());
+        break;
+
+      case Type::CID_TYPE_2:
       {
-        const long width = widths[c - first_char];
-
-        if (width == 0)
+        // Emit ranges of equal widths. Use format 2 for two or more consecutive
+        // CIDs and format 1 for isolated widths. Zero-width entries can be
+        // omitted because the default width is zero.
+        for (std::size_t c = first_char; c <= last_char; )
         {
-          ++c;
-          continue;
+          const long width = widths[c - first_char];
+
+          if (width == 0)
+          {
+            ++c;
+            continue;
+          }
+
+          std::size_t range_end = c;
+          while (range_end < last_char &&
+                 widths[range_end + 1 - first_char] == width)
+          {
+            ++range_end;
+          }
+
+          if (range_end > c)
+          {
+            widths_str += util::to_str(c) + " " +
+              util::to_str(range_end) + " " +
+              util::to_str(width) + " ";
+          }
+          else
+          {
+            widths_str += util::to_str(c) + " [ " +
+              util::to_str(width) + " ] ";
+          }
+
+          c = range_end + 1;
         }
 
-        wchar_t range_end = c;
-        while (range_end < last_char &&
-               widths[range_end + 1 - first_char] == width)
-        {
-          ++range_end;
-        }
-
-        if (range_end > c)
-        {
-          widths_str += util::to_str(c) + " " +
-            util::to_str(range_end) + " " +
-            util::to_str(width) + " ";
-        }
-        else
-        {
-          widths_str += util::to_str(c) + " [ " +
-            util::to_str(width) + " ] ";
-        }
-
-        c = range_end + 1;
+        break;
       }
 
-      break;
+      default:
+        break;
     }
-
-    default:
-      break;
   }
 
   widths_str += ']';
@@ -176,7 +167,8 @@ PADDLEFISH_ONLY_TRUETYPE(
 
   fd += util::format_name(get_name()) +
     "\n   /Flags " + util::to_str(flags) +
-    "\n   /FontBBox [ " + util::vector_to_string(font_bbox, 4) +
+    "\n   /FontBBox [ " + util::vector_to_string(font_bbox.data(),
+                                                font_bbox.size()) +
     " ]\n   /ItalicAngle " + util::to_str(italic_angle) +
     "\n   /Ascent " + util::to_str(ascent) +
     "\n   /Descent " + util::to_str(descent) +

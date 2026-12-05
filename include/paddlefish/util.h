@@ -38,7 +38,7 @@ template <class T>
 std::string vector_to_string(T *vec, size_t vec_size)
 {
   std::string vec_str;
-  if (vec)
+  if (vec && vec_size > 0)
   {
     vec_str += to_str(vec[0]);
     for (size_t i = 1; i < vec_size; ++i)
@@ -63,8 +63,8 @@ std::string matrix23_to_string(double *matrix);
 // carriage returns.
 std::string split_string(const std::string &s, unsigned split_columns);
 
-// Change the spaces in the input string to #20. This is required when
-// specifying names in the PDF, which cannot contain spaces.
+// Escape the input string for use as a PDF name. Whitespace, delimiters,
+// '#' and bytes outside printable ASCII are written as #xx.
 std::string format_name(const std::string &s);
 
 // Escape a given string for using inside a text block.
