@@ -1,4 +1,4 @@
-// Copyright (c) 2017-2022 Luis Peñaranda. All rights reserved.
+// Copyright (c) 2017-2023 Luis Peñaranda. All rights reserved.
 //
 // This file is part of paddlefish.
 //
@@ -76,6 +76,32 @@ std::string default_map()
 #undef MAP_ADD
 #undef MAP_ADD_MANY
 #undef MAP_ADD_RANGE
+
+std::string create_map(TrueTypeFontPtr font)
+{
+PADDLEFISH_ONLY_TRUETYPE(
+  const size_t first_char = font->get_first_char();
+  const size_t last_char = font->get_last_char();
+
+  // Initially, the map is empty, that is, full of zeros.
+  std::string map(2 * (last_char + 1), (unsigned char)0x00);
+
+  // The map is filled as indicated in the PDF reference, version 1.4,
+  // page 339 (see the entry CIDToGIDMap in table 5.13).
+  for (size_t c = first_char; c <= last_char; ++c)
+  {
+    uint16_t glyph_index = font->get_glyph_index(c);
+    if (glyph_index != (uint16_t)0)
+    {
+      // We need to split the returned index in two bytes.
+      map[2 * c    ] = (unsigned char)(glyph_index / 0x100);
+      map[2 * c + 1] = (unsigned char)(glyph_index % 0x100);
+    }
+  }
+
+  return map;
+)
+}
 
 } // namespace cid_to_gid
 } // namespace paddlefish

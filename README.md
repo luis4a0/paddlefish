@@ -61,8 +61,14 @@ are currently supported by paddlefish.
 
 ## Fonts
 
-We support the 14 standard Type 1 fonts. Support for TrueType fonts is
-planned, ideally through Font Forge.
+The 14 standard Type 1 fonts are supported, as well as TrueType fonts through
+the [STB TrueType library](https://github.com/nothings/stb). The latter can be
+disabled with the `USE_STB_TRUETYPE` flag in CMake. Only fonts with `glyf`
+outlines are embedded; CFF-based OpenType fonts are rejected. Font subsetting
+is not currently supported but we plan to do this in the future.
+
+Font files are validated before being handed to STB, but STB does not offer a
+security guarantee, so do not pass untrusted font files to paddlefish.
 
 ## Graphics states
 

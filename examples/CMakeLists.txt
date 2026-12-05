@@ -3,9 +3,19 @@ project(paddlefish_examples LANGUAGES CXX)
 
 set(EXAMPLES basic blank indexed pattern)
 
+if (PADDLEFISH_USE_STB_TRUETYPE)
+    add_definitions(-DPADDLEFISH_USE_STB_TRUETYPE)
+    list(APPEND EXAMPLES ttf)
+endif (PADDLEFISH_USE_STB_TRUETYPE)
+
 foreach(EXAMPLE IN LISTS EXAMPLES)
     add_executable(${EXAMPLE} ${EXAMPLE}.cpp)
     target_link_libraries(${EXAMPLE} paddlefish)
+
+    if (PADDLEFISH_USE_STB_TRUETYPE)
+        target_include_directories(${EXAMPLE} PRIVATE ${CMAKE_SOURCE_DIR}/3rd-party/stb)
+    endif (PADDLEFISH_USE_STB_TRUETYPE)
+
     if(NOT WIN32)
         set_target_properties(${EXAMPLE}
                               PROPERTIES
@@ -13,5 +23,28 @@ foreach(EXAMPLE IN LISTS EXAMPLES)
                               "${CMAKE_INSTALL_PREFIX}/lib")
     endif(NOT WIN32)
 endforeach()
+
+if (PADDLEFISH_USE_STB_TRUETYPE)
+    set(PADDLEFISH_EXAMPLE_FONT
+        "${CMAKE_SOURCE_DIR}/3rd-party/opensans/fonts/ttf/OpenSans-Regular.ttf")
+
+    if(NOT EXISTS "${PADDLEFISH_EXAMPLE_FONT}")
+        message(FATAL_ERROR
+                "Open Sans font not found. Run: git submodule update --init --recursive")
+    endif()
+
+    add_custom_command(
+        TARGET ttf POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${PADDLEFISH_EXAMPLE_FONT}"
+                "$<TARGET_FILE_DIR:ttf>/OpenSans-Regular.ttf"
+        COMMENT "Copying Open Sans next to the ttf example")
+
+    install(FILES "${PADDLEFISH_EXAMPLE_FONT}"
+            DESTINATION share/paddlefish/examples)
+    install(FILES "${CMAKE_SOURCE_DIR}/3rd-party/opensans/OFL.txt"
+            DESTINATION share/paddlefish/examples
+            RENAME OpenSans-OFL.txt)
+endif (PADDLEFISH_USE_STB_TRUETYPE)
 
 install(TARGETS ${EXAMPLES} DESTINATION share/paddlefish/examples)

@@ -1,4 +1,4 @@
-// Copyright (c) 2017-2022 Luis Peñaranda. All rights reserved.
+// Copyright (c) 2017-2023 Luis Peñaranda. All rights reserved.
 //
 // This file is part of paddlefish.
 //
@@ -19,9 +19,9 @@
 #define PADDLEFISH_FONT_H
 
 #include "pdf_object.h"
+#include "truetype.h"
 #include <cstdint>
 #include <string>
-#include <memory>
 
 namespace paddlefish {
 
@@ -46,9 +46,26 @@ public:
   // Constructor for a standard Type 1 font. Only the font name must be given.
   Font(const std::string &name);
 
+  Font(Type font_type, TrueTypeFontPtr font, unsigned embed = EMBEDDED_FONT);
+  ~Font();
+
   // Generate the random six capitals tag for the font. This is used only
   // when the font is subset.
   const std::string generate_tag();
+
+  // Get a string containing the widths of this font. If the font is
+  // TrueType, then use the output as the /Widths array. If it is a
+  // Type 2 CID font, then use the output as the /W array.
+  const std::string get_widths();
+
+  // Get a string containing the font descriptor object for this font.
+  const std::string get_font_descriptor() const;
+
+  // Get the name of the file containing the font program.
+  const std::string get_file_name() const;
+
+  // Get a string containing the font program if possible.
+  const std::string get_font_program() const;
 
   // Set the object number of the widths array.
   void set_widths_ref(unsigned ref) { widths_ref = ref; }
@@ -82,21 +99,27 @@ public:
   std::string get_name() const;
 
 private:
-  Font::Type type;
+  Font::Type type = Font::Type::STANDARD_TYPE_1;
   std::string base_font;
   std::string base_font_tag;
 
+  TrueTypeFontPtr ttf;
+
   // Some data needed for the font dictionary.
-  wchar_t first_char, last_char;
-  unsigned widths_ref, font_descriptor_ref, font_file_ref, descendant_ref, map_ref;
+  wchar_t first_char = 0, last_char = 0;
+
+  [[maybe_unused]] float scale = 0;
+  unsigned widths_ref = 0, font_descriptor_ref = 0, font_file_ref = 0,
+    descendant_ref = 0, map_ref = 0;
   unsigned embedding = NOT_EMBEDDED;
-  [[maybe_unused]] unsigned flags;
-  [[maybe_unused]] double scale;
-  [[maybe_unused]] double ppEm;
+  [[maybe_unused]] unsigned flags = 0;
+  [[maybe_unused]] double ppEm = 0;
 
   // Some data needed for the font descriptor dictionary.
-  [[maybe_unused]] double *font_bbox;
-  [[maybe_unused]] double italic_angle, ascent, descent, cap_height, stem_v;
+  [[maybe_unused]] double *font_bbox = nullptr;
+  [[maybe_unused]] double italic_angle = 0, ascent = 0, descent = 0,
+    leading = 0, cap_height = 0, stem_v = 0;
+  [[maybe_unused]] long *widths = nullptr;
 };
 
 } // namespace paddlefish

@@ -19,12 +19,14 @@ cmake_minimum_required(VERSION 3.9)
 
 project(paddlefish
         DESCRIPTION "PDF creation library"
-        VERSION 0.9.9
+        VERSION 0.9.10
         LANGUAGES CXX)
 
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)
 option(PADDLEFISH_BUILD_EXAMPLES "Build examples" OFF)
+option(PADDLEFISH_BUILD_TESTS "Build tests" OFF)
 option(PADDLEFISH_USE_ZLIB "Use zlib" ON)
+option(PADDLEFISH_USE_STB_TRUETYPE "Use STB TrueType library" ON)
 
 if(BUILD_SHARED_LIBS)
     set(PADDLEFISH_LIB_TYPE "SHARED")
@@ -58,6 +60,7 @@ add_compile_options(-DPADDLEFISH_VERSION_MINOR=${PROJECT_VERSION_MINOR})
 add_compile_options(-DPADDLEFISH_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 include_directories(include ${CMAKE_SOURCE_DIR}/include)
 
@@ -66,6 +69,11 @@ add_subdirectory(src)
 if(PADDLEFISH_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif(PADDLEFISH_BUILD_EXAMPLES)
+
+if(PADDLEFISH_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif(PADDLEFISH_BUILD_TESTS)
 
 include(GNUInstallDirs)
 install(DIRECTORY include DESTINATION .)

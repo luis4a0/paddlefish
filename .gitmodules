@@ -1,0 +1,6 @@
+[submodule "3rd-party/stb"]
+	path = 3rd-party/stb
+	url = https://github.com/nothings/stb.git
+[submodule "3rd-party/opensans"]
+	path = 3rd-party/opensans
+	url = https://github.com/googlefonts/opensans.git
