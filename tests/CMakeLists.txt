@@ -82,6 +82,10 @@ if(PADDLEFISH_USE_STB_TRUETYPE)
 endif()
 add_test(NAME lowlevel COMMAND lowlevel)
 
+add_executable(error_paths error_paths.cpp)
+target_link_libraries(error_paths paddlefish)
+add_test(NAME error_paths COMMAND error_paths)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR
