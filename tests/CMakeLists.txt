@@ -54,6 +54,16 @@ add_executable(image image.cpp)
 target_link_libraries(image paddlefish)
 add_test(NAME image COMMAND image)
 
+add_executable(document_integration document_integration.cpp)
+target_link_libraries(document_integration paddlefish)
+target_compile_definitions(document_integration PRIVATE
+                           PADDLEFISH_TEST_FONT="${PADDLEFISH_TEST_FONT}")
+if(PADDLEFISH_USE_STB_TRUETYPE)
+    target_compile_definitions(document_integration PRIVATE PADDLEFISH_USE_STB_TRUETYPE)
+    target_include_directories(document_integration PRIVATE ${CMAKE_SOURCE_DIR}/3rd-party/stb)
+endif()
+add_test(NAME document_integration COMMAND document_integration)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR
