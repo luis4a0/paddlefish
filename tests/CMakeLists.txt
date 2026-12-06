@@ -68,6 +68,10 @@ add_executable(page_drawing page_drawing.cpp)
 target_link_libraries(page_drawing paddlefish)
 add_test(NAME page_drawing COMMAND page_drawing)
 
+add_executable(image_stream image_stream.cpp)
+target_link_libraries(image_stream paddlefish)
+add_test(NAME image_stream COMMAND image_stream)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR
