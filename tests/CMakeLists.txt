@@ -64,6 +64,10 @@ if(PADDLEFISH_USE_STB_TRUETYPE)
 endif()
 add_test(NAME document_integration COMMAND document_integration)
 
+add_executable(page_drawing page_drawing.cpp)
+target_link_libraries(page_drawing paddlefish)
+add_test(NAME page_drawing COMMAND page_drawing)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR
