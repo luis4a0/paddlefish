@@ -259,6 +259,49 @@ int main()
   if (!not_embedded.get_font_program().empty())
     return fail("A non-embedded font must not return a font program");
 
+  {
+    std::vector<uint16_t> cps;
+    const std::string sample = "ABC .PaddlefishPDF!";
+    for (size_t i = 0; i < sample.size(); ++i)
+      cps.push_back(static_cast<unsigned char>(sample[i]));
+
+    const std::string subset = ttf->get_subset_program(cps);
+    if (subset.empty())
+      return fail("Subset program is empty");
+    if (subset.size() >= program.size())
+      return fail("Subset program was not smaller than original");
+
+    const std::filesystem::path subset_path =
+      std::filesystem::temp_directory_path() / "paddlefish-subset-font.ttf";
+    std::ofstream subset_out(subset_path, std::ios::binary | std::ios::trunc);
+    subset_out.write(subset.data(), static_cast<std::streamsize>(subset.size()));
+    subset_out.close();
+    if (!subset_out)
+      return fail("Unable to write subset font");
+
+    paddlefish::TrueTypeFontPtr subset_font;
+    try
+    {
+      subset_font = paddlefish::TrueTypeFontPtr(new paddlefish::TrueTypeFont(subset_path));
+    }
+    catch (const std::exception &e)
+    {
+      std::filesystem::remove(subset_path, error);
+      return fail(std::string("Subset font could not be loaded: ") + e.what());
+    }
+    std::filesystem::remove(subset_path, error);
+
+    if (subset_font->get_glyph_index('A') == 0 || subset_font->get_glyph_index('B') == 0)
+      return fail("Subset font lost required glyphs");
+    if (subset_font->get_glyph_index('Q') != 0)
+      return fail("Subset font unexpectedly kept an unused glyph");
+
+    long subset_widths[2] = {0, 0};
+    subset_font->get_widths('A', 'B', subset_widths);
+    if (subset_widths[0] <= 0 || subset_widths[1] <= 0)
+      return fail("Subset font lost widths");
+  }
+
   const std::string name = ttf->get_font_name();
   paddlefish::TrueTypeFont from_temporary{std::filesystem::path(font_path)};
   if (from_temporary.get_font_name() != name)

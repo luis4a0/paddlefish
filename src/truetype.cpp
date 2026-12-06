@@ -19,11 +19,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 // The following only expands to the implementation of the functions of the
 // STB TrueType library.
@@ -1202,3 +1204,503 @@ PADDLEFISH_ONLY_TRUETYPE(
   return 241;    // Black
 )
 }
+
+std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint16_t>& code_points) const
+{
+#ifdef PADDLEFISH_USE_STB_TRUETYPE
+  if (font_data.empty())
+    throw std::runtime_error("TrueType font data is empty");
+
+  const unsigned char *data = font_data.data();
+  const size_t size = font_data.size();
+
+  auto rd_u16 = [&](size_t offset, uint16_t &value) -> bool {
+    return read_u16(data, size, offset, value);
+  };
+  auto rd_u32 = [&](size_t offset, uint32_t &value) -> bool {
+    return read_u32(data, size, offset, value);
+  };
+  auto rd_i16 = [&](size_t offset, int16_t &value) -> bool {
+    uint16_t u = 0;
+    if (!read_u16(data, size, offset, u)) return false;
+    value = static_cast<int16_t>(u);
+    return true;
+  };
+  auto append_u16 = [](std::string &out, uint16_t value) {
+    out.push_back(static_cast<char>((value >> 8) & 0xff));
+    out.push_back(static_cast<char>(value & 0xff));
+  };
+  auto append_u32 = [](std::string &out, uint32_t value) {
+    out.push_back(static_cast<char>((value >> 24) & 0xff));
+    out.push_back(static_cast<char>((value >> 16) & 0xff));
+    out.push_back(static_cast<char>((value >> 8) & 0xff));
+    out.push_back(static_cast<char>(value & 0xff));
+  };
+  auto append_i16 = [&](std::string &out, int16_t value) {
+    append_u16(out, static_cast<uint16_t>(value));
+  };
+  auto pad4 = [](std::string &out) {
+    while ((out.size() % 4) != 0) out.push_back('\0');
+  };
+  auto csum = [](const std::string &d) -> uint32_t {
+    uint32_t sum = 0;
+    const size_t n = (d.size() + 3) & ~static_cast<size_t>(3);
+    for (size_t i = 0; i < n; i += 4)
+    {
+      uint32_t v = 0;
+      for (size_t j = 0; j < 4; ++j)
+      {
+        const size_t k = i + j;
+        const unsigned char b = k < d.size() ? static_cast<unsigned char>(d[k]) : 0;
+        v = (v << 8) | b;
+      }
+      sum += v;
+    }
+    return sum;
+  };
+
+  uint32_t signature = 0;
+  if (!rd_u32(0, signature) || !is_sfnt_signature(signature))
+    throw std::runtime_error("Unsupported font signature for subsetting");
+
+  SfntTables tables;
+  std::string error;
+  if (!validate_table_directory(data, size, 0, tables, error))
+    throw std::runtime_error("Invalid font directory: " + error);
+
+  if (!tables.glyf.present || !tables.loca.present || !tables.head.present ||
+      !tables.hhea.present || !tables.hmtx.present || !tables.maxp.present)
+    throw std::runtime_error("Font is missing tables required for subsetting");
+
+  uint16_t index_to_loc_format = 0;
+  uint16_t glyph_count = 0;
+  uint16_t number_of_h_metrics = 0;
+  if (!rd_u16(tables.head.offset + 50, index_to_loc_format) ||
+      !rd_u16(tables.maxp.offset + 4, glyph_count) ||
+      !rd_u16(tables.hhea.offset + 34, number_of_h_metrics))
+    throw std::runtime_error("Invalid TrueType font metrics");
+  if (glyph_count == 0)
+    throw std::runtime_error("Font has no glyphs");
+
+  std::vector<uint16_t> cps;
+  cps.push_back(0);
+  for (size_t i = 0; i < code_points.size(); ++i)
+    cps.push_back(code_points[i]);
+  std::sort(cps.begin(), cps.end());
+  cps.erase(std::unique(cps.begin(), cps.end()), cps.end());
+
+  std::vector<uint16_t> old_gids;
+  old_gids.reserve(cps.size());
+  for (size_t i = 0; i < cps.size(); ++i)
+  {
+    uint16_t gid = 0;
+    if (cps[i] != 0)
+      gid = get_glyph_index(cps[i]);
+    if (gid >= glyph_count)
+      gid = 0;
+    old_gids.push_back(gid);
+  }
+
+  auto glyph_range = [&](uint16_t glyph_id, size_t &start, size_t &end) -> bool {
+    if (glyph_id > glyph_count) return false;
+    const size_t loca_entry_size = index_to_loc_format == 0 ? 2 : 4;
+    uint32_t off0 = 0, off1 = 0;
+    if (index_to_loc_format == 0)
+    {
+      uint16_t s0 = 0, s1 = 0;
+      if (!rd_u16(tables.loca.offset + loca_entry_size * glyph_id, s0) ||
+          !rd_u16(tables.loca.offset + loca_entry_size * (glyph_id + 1), s1))
+        return false;
+      off0 = static_cast<uint32_t>(s0) * 2;
+      off1 = static_cast<uint32_t>(s1) * 2;
+    }
+    else
+    {
+      if (!rd_u32(tables.loca.offset + loca_entry_size * glyph_id, off0) ||
+          !rd_u32(tables.loca.offset + loca_entry_size * (glyph_id + 1), off1))
+        return false;
+    }
+    if (off1 < off0 || off0 > tables.glyf.length || off1 > tables.glyf.length)
+      return false;
+    start = tables.glyf.offset + off0;
+    end = tables.glyf.offset + off1;
+    return true;
+  };
+
+  std::vector<uint16_t> glyph_list;
+  glyph_list.push_back(0);
+  std::vector<unsigned char> seen(glyph_count, 0);
+  seen[0] = 1;
+  for (size_t i = 0; i < old_gids.size(); ++i)
+  {
+    const uint16_t gid = old_gids[i];
+    if (gid != 0 && !seen[gid])
+    {
+      seen[gid] = 1;
+      glyph_list.push_back(gid);
+    }
+  }
+
+  for (size_t i = 0; i < glyph_list.size(); ++i)
+  {
+    const uint16_t gid = glyph_list[i];
+    size_t gs = 0, ge = 0;
+    if (!glyph_range(gid, gs, ge))
+      throw std::runtime_error("Invalid glyph location");
+    if (gs == ge)
+      continue;
+    if (ge - gs < 10)
+      throw std::runtime_error("Invalid glyph data");
+    int16_t num_contours = 0;
+    if (!rd_i16(gs, num_contours))
+      throw std::runtime_error("Invalid glyph header");
+    if (num_contours >= 0)
+      continue;
+    size_t p = gs + 10;
+    bool more = true;
+    while (more)
+    {
+      if (p + 4 > ge)
+        throw std::runtime_error("Invalid composite glyph");
+      uint16_t flags = 0, component_id = 0;
+      if (!rd_u16(p, flags) || !rd_u16(p + 2, component_id))
+        throw std::runtime_error("Invalid composite glyph");
+      if (component_id >= glyph_count)
+        throw std::runtime_error("Composite component out of range");
+      if (!seen[component_id])
+      {
+        seen[component_id] = 1;
+        glyph_list.push_back(component_id);
+      }
+      p += 4;
+      const bool arg_1_and_2_are_words = (flags & 0x0001) != 0;
+      const bool we_have_a_scale = (flags & 0x0008) != 0;
+      const bool we_have_an_x_and_y_scale = (flags & 0x0040) != 0;
+      const bool we_have_a_two_by_two = (flags & 0x0080) != 0;
+      p += arg_1_and_2_are_words ? 4 : 2;
+      if (we_have_a_scale) p += 2;
+      else if (we_have_an_x_and_y_scale) p += 4;
+      else if (we_have_a_two_by_two) p += 8;
+      if (p > ge)
+        throw std::runtime_error("Invalid composite glyph");
+      more = (flags & 0x0020) != 0;
+    }
+  }
+
+  std::vector<uint16_t> old_to_new(glyph_count, 0);
+  for (size_t i = 0; i < glyph_list.size(); ++i)
+    old_to_new[glyph_list[i]] = static_cast<uint16_t>(i);
+  const uint16_t new_glyph_count = static_cast<uint16_t>(glyph_list.size());
+
+  std::string glyf;
+  std::vector<uint32_t> offsets;
+  offsets.reserve(static_cast<size_t>(new_glyph_count) + 1);
+  for (size_t i = 0; i < glyph_list.size(); ++i)
+  {
+    offsets.push_back(static_cast<uint32_t>(glyf.size()));
+    size_t gs = 0, ge = 0;
+    if (!glyph_range(glyph_list[i], gs, ge))
+      throw std::runtime_error("Invalid glyph location");
+    if (gs == ge)
+      continue;
+    std::string glyph(reinterpret_cast<const char *>(data + gs), ge - gs);
+    uint16_t ucont = 0;
+    if (!read_u16(reinterpret_cast<const unsigned char *>(glyph.data()), glyph.size(), 0, ucont))
+      throw std::runtime_error("Invalid glyph header");
+    const int16_t num_contours = static_cast<int16_t>(ucont);
+    if (num_contours < 0)
+    {
+      size_t p = 10;
+      bool more = true;
+      while (more && p + 4 <= glyph.size())
+      {
+        uint16_t flags = static_cast<uint16_t>((static_cast<unsigned char>(glyph[p]) << 8) |
+                                               static_cast<unsigned char>(glyph[p + 1]));
+        uint16_t component_id = static_cast<uint16_t>((static_cast<unsigned char>(glyph[p + 2]) << 8) |
+                                                      static_cast<unsigned char>(glyph[p + 3]));
+        if (component_id >= glyph_count)
+          throw std::runtime_error("Composite component out of range");
+        const uint16_t new_id = old_to_new[component_id];
+        if (component_id != 0 && new_id == 0)
+          throw std::runtime_error("Composite component missing from subset");
+        glyph[p + 2] = static_cast<char>((new_id >> 8) & 0xff);
+        glyph[p + 3] = static_cast<char>(new_id & 0xff);
+        p += 4;
+        const bool arg_1_and_2_are_words = (flags & 0x0001) != 0;
+        const bool we_have_a_scale = (flags & 0x0008) != 0;
+        const bool we_have_an_x_and_y_scale = (flags & 0x0040) != 0;
+        const bool we_have_a_two_by_two = (flags & 0x0080) != 0;
+        p += arg_1_and_2_are_words ? 4 : 2;
+        if (we_have_a_scale) p += 2;
+        else if (we_have_an_x_and_y_scale) p += 4;
+        else if (we_have_a_two_by_two) p += 8;
+        more = (flags & 0x0020) != 0;
+      }
+      if (more)
+        throw std::runtime_error("Invalid composite glyph");
+    }
+    glyf += glyph;
+    pad4(glyf);
+  }
+  offsets.push_back(static_cast<uint32_t>(glyf.size()));
+
+  uint16_t new_index_to_loc_format = 0;
+  for (size_t i = 0; i < offsets.size(); ++i)
+  {
+    if ((offsets[i] % 2) != 0)
+      throw std::runtime_error("Invalid glyf alignment");
+    if ((offsets[i] / 2) > 0xFFFFu)
+    {
+      new_index_to_loc_format = 1;
+      break;
+    }
+  }
+
+  std::string loca;
+  for (size_t i = 0; i < offsets.size(); ++i)
+  {
+    if (new_index_to_loc_format == 0)
+      append_u16(loca, static_cast<uint16_t>(offsets[i] / 2));
+    else
+      append_u32(loca, offsets[i]);
+  }
+  pad4(loca);
+
+  std::string hmtx;
+  for (size_t i = 0; i < glyph_list.size(); ++i)
+  {
+    const uint16_t gid = glyph_list[i];
+    uint16_t advance = 0;
+    int16_t lsb = 0;
+    if (gid < number_of_h_metrics)
+    {
+      const size_t rec = tables.hmtx.offset + 4 * static_cast<size_t>(gid);
+      if (!rd_u16(rec, advance) || !rd_i16(rec + 2, lsb))
+        throw std::runtime_error("Invalid hmtx table");
+    }
+    else
+    {
+      const size_t rec = tables.hmtx.offset + 4 * static_cast<size_t>(number_of_h_metrics - 1);
+      const size_t lsb_rec = tables.hmtx.offset + 4 * static_cast<size_t>(number_of_h_metrics) +
+                             2 * static_cast<size_t>(gid - number_of_h_metrics);
+      if (!rd_u16(rec, advance) || !rd_i16(lsb_rec, lsb))
+        throw std::runtime_error("Invalid hmtx table");
+    }
+    append_u16(hmtx, advance);
+    append_i16(hmtx, lsb);
+  }
+  pad4(hmtx);
+
+  std::string hhea(reinterpret_cast<const char *>(data + tables.hhea.offset), tables.hhea.length);
+  if (hhea.size() < 36) throw std::runtime_error("Invalid hhea table");
+  hhea[34] = static_cast<char>((new_glyph_count >> 8) & 0xff);
+  hhea[35] = static_cast<char>(new_glyph_count & 0xff);
+  pad4(hhea);
+
+  std::string maxp(reinterpret_cast<const char *>(data + tables.maxp.offset), tables.maxp.length);
+  if (maxp.size() < 6) throw std::runtime_error("Invalid maxp table");
+  maxp[4] = static_cast<char>((new_glyph_count >> 8) & 0xff);
+  maxp[5] = static_cast<char>(new_glyph_count & 0xff);
+  pad4(maxp);
+
+  std::string head(reinterpret_cast<const char *>(data + tables.head.offset), tables.head.length);
+  if (head.size() < 54) throw std::runtime_error("Invalid head table");
+  head[8] = head[9] = head[10] = head[11] = 0;
+  head[50] = static_cast<char>((new_index_to_loc_format >> 8) & 0xff);
+  head[51] = static_cast<char>(new_index_to_loc_format & 0xff);
+  pad4(head);
+
+  std::vector<uint16_t> cmap_cps;
+  std::vector<uint16_t> cmap_gids;
+  for (size_t i = 0; i < cps.size(); ++i)
+  {
+    if (cps[i] == 0) continue;
+    const uint16_t old_gid = old_gids[i];
+    const uint16_t new_gid = (old_gid < old_to_new.size()) ? old_to_new[old_gid] : 0;
+    if (new_gid == 0) continue;
+    cmap_cps.push_back(cps[i]);
+    cmap_gids.push_back(new_gid);
+  }
+
+  struct Seg { uint16_t start; uint16_t end; uint16_t gid; };
+  std::vector<Seg> segs;
+  for (size_t i = 0; i < cmap_cps.size() && i < cmap_gids.size(); ++i)
+  {
+    const uint16_t cp = cmap_cps[i];
+    const uint16_t gid = cmap_gids[i];
+    if (!segs.empty() && cp == static_cast<uint16_t>(segs.back().end + 1) &&
+        gid == static_cast<uint16_t>(segs.back().gid + (cp - segs.back().start)))
+      segs.back().end = cp;
+    else
+      segs.push_back(Seg{cp, cp, gid});
+  }
+  segs.push_back(Seg{0xFFFF, 0xFFFF, 0});
+
+  const uint16_t seg_count = static_cast<uint16_t>(segs.size());
+  const uint16_t seg_count_x2 = static_cast<uint16_t>(seg_count * 2);
+  uint16_t max_pow2 = 1;
+  uint16_t entry_selector = 0;
+  while (static_cast<uint16_t>(max_pow2 * 2) <= seg_count)
+  {
+    max_pow2 = static_cast<uint16_t>(max_pow2 * 2);
+    ++entry_selector;
+  }
+  const uint16_t search_range = static_cast<uint16_t>(max_pow2 * 2);
+  const uint16_t range_shift = static_cast<uint16_t>(seg_count_x2 - search_range);
+
+  std::string cmap_sub;
+  append_u16(cmap_sub, 4);
+  append_u16(cmap_sub, 0);
+  append_u16(cmap_sub, 0);
+  append_u16(cmap_sub, seg_count_x2);
+  append_u16(cmap_sub, search_range);
+  append_u16(cmap_sub, entry_selector);
+  append_u16(cmap_sub, range_shift);
+  for (size_t i = 0; i < segs.size(); ++i) append_u16(cmap_sub, segs[i].end);
+  append_u16(cmap_sub, 0);
+  for (size_t i = 0; i < segs.size(); ++i) append_u16(cmap_sub, segs[i].start);
+  for (size_t i = 0; i < segs.size(); ++i)
+  {
+    const int32_t delta = static_cast<int32_t>(segs[i].gid) - static_cast<int32_t>(segs[i].start);
+    append_u16(cmap_sub, static_cast<uint16_t>(delta & 0xffff));
+  }
+  for (size_t i = 0; i < segs.size(); ++i) append_u16(cmap_sub, 0);
+  const uint16_t cmap_len = static_cast<uint16_t>(cmap_sub.size());
+  cmap_sub[2] = static_cast<char>((cmap_len >> 8) & 0xff);
+  cmap_sub[3] = static_cast<char>(cmap_len & 0xff);
+
+  std::string cmap;
+  append_u16(cmap, 0);
+  append_u16(cmap, 1);
+  append_u16(cmap, 3);
+  append_u16(cmap, 1);
+  append_u32(cmap, 12);
+  cmap += cmap_sub;
+  pad4(cmap);
+
+  struct OutTable { uint32_t tag; std::string data; };
+  std::vector<OutTable> out;
+  uint16_t table_count = 0;
+  read_u16(data, size, 4, table_count);
+  for (uint16_t i = 0; i < table_count; ++i)
+  {
+    const size_t record = 12 + 16 * static_cast<size_t>(i);
+    uint32_t tag = 0, off = 0, len = 0;
+    if (!rd_u32(record, tag) || !rd_u32(record + 8, off) || !rd_u32(record + 12, len))
+      continue;
+    if (tag == make_tag('g','l','y','f') || tag == make_tag('l','o','c','a') ||
+        tag == make_tag('c','m','a','p') || tag == make_tag('h','e','a','d') ||
+        tag == make_tag('h','h','e','a') || tag == make_tag('h','m','t','x') ||
+        tag == make_tag('m','a','x','p'))
+      continue;
+    if (tag == make_tag('G','D','E','F') || tag == make_tag('G','P','O','S') ||
+        tag == make_tag('G','S','U','B') || tag == make_tag('k','e','r','n') ||
+        tag == make_tag('m','o','r','t') || tag == make_tag('m','o','r','x') ||
+        tag == make_tag('J','S','T','F') || tag == make_tag('E','B','D','T') ||
+        tag == make_tag('E','B','L','C') || tag == make_tag('E','B','S','C') ||
+        tag == make_tag('s','b','i','x') || tag == make_tag('C','O','L','R') ||
+        tag == make_tag('C','P','A','L') || tag == make_tag('C','B','D','T') ||
+        tag == make_tag('C','B','L','C') || tag == make_tag('M','A','T','H') ||
+        tag == make_tag('B','A','S','E'))
+      continue;
+    if (off > size || len > size - off)
+      continue;
+    out.push_back(OutTable{tag, std::string(reinterpret_cast<const char *>(data + off), len)});
+    pad4(out.back().data);
+  }
+  out.push_back(OutTable{make_tag('c','m','a','p'), cmap});
+  out.push_back(OutTable{make_tag('g','l','y','f'), glyf});
+  out.push_back(OutTable{make_tag('h','e','a','d'), head});
+  out.push_back(OutTable{make_tag('h','h','e','a'), hhea});
+  out.push_back(OutTable{make_tag('h','m','t','x'), hmtx});
+  out.push_back(OutTable{make_tag('l','o','c','a'), loca});
+  out.push_back(OutTable{make_tag('m','a','x','p'), maxp});
+
+  std::sort(out.begin(), out.end(), [](const OutTable &a, const OutTable &b){ return a.tag < b.tag; });
+  std::vector<OutTable> dedup;
+  for (size_t i = 0; i < out.size(); ++i)
+    if (dedup.empty() || dedup.back().tag != out[i].tag)
+      dedup.push_back(out[i]);
+  out.swap(dedup);
+
+  const uint16_t num_tables = static_cast<uint16_t>(out.size());
+  uint16_t entry_selector2 = 0;
+  uint16_t search_range2 = 1;
+  while (static_cast<uint16_t>(search_range2 * 2) <= num_tables)
+  {
+    search_range2 = static_cast<uint16_t>(search_range2 * 2);
+    ++entry_selector2;
+  }
+  search_range2 = static_cast<uint16_t>(search_range2 * 2);
+  const uint16_t range_shift2 = static_cast<uint16_t>(num_tables * 16 - search_range2);
+
+  std::string sfnt;
+  append_u32(sfnt, 0x00010000u);
+  append_u16(sfnt, num_tables);
+  append_u16(sfnt, search_range2);
+  append_u16(sfnt, entry_selector2);
+  append_u16(sfnt, range_shift2);
+  for (size_t i = 0; i < out.size(); ++i)
+  {
+    append_u32(sfnt, out[i].tag);
+    append_u32(sfnt, 0);
+    append_u32(sfnt, 0);
+    append_u32(sfnt, static_cast<uint32_t>(out[i].data.size()));
+  }
+
+  size_t offset = sfnt.size();
+  for (size_t i = 0; i < out.size(); ++i)
+  {
+    const uint32_t csum32 = csum(out[i].data);
+    const size_t rec = 12 + i * 16;
+    sfnt[rec + 4] = static_cast<char>((csum32 >> 24) & 0xff);
+    sfnt[rec + 5] = static_cast<char>((csum32 >> 16) & 0xff);
+    sfnt[rec + 6] = static_cast<char>((csum32 >> 8) & 0xff);
+    sfnt[rec + 7] = static_cast<char>(csum32 & 0xff);
+    const uint32_t off = static_cast<uint32_t>(offset);
+    sfnt[rec + 8] = static_cast<char>((off >> 24) & 0xff);
+    sfnt[rec + 9] = static_cast<char>((off >> 16) & 0xff);
+    sfnt[rec + 10] = static_cast<char>((off >> 8) & 0xff);
+    sfnt[rec + 11] = static_cast<char>(off & 0xff);
+    sfnt += out[i].data;
+    while ((sfnt.size() % 4) != 0) sfnt.push_back('\0');
+    offset = sfnt.size();
+  }
+
+  for (size_t i = 0; i < out.size(); ++i)
+  {
+    if (out[i].tag != make_tag('h','e','a','d')) continue;
+    const size_t rec = 12 + i * 16;
+    const uint32_t head_off =
+      (static_cast<unsigned char>(sfnt[rec + 8]) << 24) |
+      (static_cast<unsigned char>(sfnt[rec + 9]) << 16) |
+      (static_cast<unsigned char>(sfnt[rec + 10]) << 8) |
+      static_cast<unsigned char>(sfnt[rec + 11]);
+    uint32_t sum = 0;
+    const size_t n = (sfnt.size() + 3) & ~static_cast<size_t>(3);
+    for (size_t p = 0; p < n; p += 4)
+    {
+      uint32_t v = 0;
+      for (size_t j = 0; j < 4; ++j)
+      {
+        const size_t k = p + j;
+        const unsigned char b = k < sfnt.size() ? static_cast<unsigned char>(sfnt[k]) : 0;
+        v = (v << 8) | b;
+      }
+      sum += v;
+    }
+    const uint32_t adjustment = 0xB1B0AFBAu - sum;
+    sfnt[head_off + 8] = static_cast<char>((adjustment >> 24) & 0xff);
+    sfnt[head_off + 9] = static_cast<char>((adjustment >> 16) & 0xff);
+    sfnt[head_off + 10] = static_cast<char>((adjustment >> 8) & 0xff);
+    sfnt[head_off + 11] = static_cast<char>(adjustment & 0xff);
+    break;
+  }
+
+  return sfnt;
+#else
+  (void)code_points;
+  throw std::runtime_error("TrueType fonts are not supported");
+#endif
+}
+
