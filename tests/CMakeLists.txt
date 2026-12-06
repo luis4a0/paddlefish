@@ -72,6 +72,16 @@ add_executable(image_stream image_stream.cpp)
 target_link_libraries(image_stream paddlefish)
 add_test(NAME image_stream COMMAND image_stream)
 
+add_executable(lowlevel lowlevel.cpp)
+target_link_libraries(lowlevel paddlefish)
+target_compile_definitions(lowlevel PRIVATE
+                           PADDLEFISH_TEST_FONT="${PADDLEFISH_TEST_FONT}")
+if(PADDLEFISH_USE_STB_TRUETYPE)
+    target_compile_definitions(lowlevel PRIVATE PADDLEFISH_USE_STB_TRUETYPE)
+    target_include_directories(lowlevel PRIVATE ${CMAKE_SOURCE_DIR}/3rd-party/stb)
+endif()
+add_test(NAME lowlevel COMMAND lowlevel)
+
 if(PADDLEFISH_USE_STB_TRUETYPE)
     if(NOT EXISTS "${PADDLEFISH_TEST_FONT}")
         message(FATAL_ERROR
