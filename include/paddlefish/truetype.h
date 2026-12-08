@@ -87,6 +87,13 @@ class TrueTypeFont
   // font units. The caller scales them to PDF's 1000-unit text space. Code
   // points without a mapped glyph get width 0. An inverted range is ignored.
   void get_widths(uint16_t first_char, uint16_t last_char, long* widths) const;
+
+  // Build a TrueType subset program containing glyph 0 (.notdef) and the glyphs
+  // needed to render the given Unicode code points. Composite glyph components
+  // are included. The returned bytes are a valid sfnt font with compact glyph
+  // IDs and a cmap mapping the requested code points. Throws std::runtime_error
+  // on invalid input or unsupported font structure.
+  std::string get_subset_program(const std::vector<uint16_t>& code_points) const;
   int get_flags() const;
   double get_italic_angle() const;
   int get_cap_height() const;

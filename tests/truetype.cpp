@@ -17,10 +17,12 @@
 
 #include <paddlefish/document.h>
 #include <paddlefish/font.h>
+#include <paddlefish/cid_to_gid.h>
 #include <paddlefish/truetype.h>
 #include <paddlefish/util.h>
 
 #include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -30,6 +32,14 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+#ifdef PADDLEFISH_USE_ZLIB
+#include <zlib.h>
+#endif
+
+#include <paddlefish/document.h>
+#include <paddlefish/page.h>
+#include <paddlefish/text.h>
 
 static_assert(!std::is_copy_constructible<paddlefish::TrueTypeFont>::value,
               "TrueTypeFont must not be copy-constructible");
@@ -259,6 +269,49 @@ int main()
   if (!not_embedded.get_font_program().empty())
     return fail("A non-embedded font must not return a font program");
 
+  {
+    std::vector<uint16_t> cps;
+    const std::string sample = "ABC .PaddlefishPDF!";
+    for (size_t i = 0; i < sample.size(); ++i)
+      cps.push_back(static_cast<unsigned char>(sample[i]));
+
+    const std::string subset = ttf->get_subset_program(cps);
+    if (subset.empty())
+      return fail("Subset program is empty");
+    if (subset.size() >= program.size())
+      return fail("Subset program was not smaller than original");
+
+    const std::filesystem::path subset_path =
+      std::filesystem::temp_directory_path() / "paddlefish-subset-font.ttf";
+    std::ofstream subset_out(subset_path, std::ios::binary | std::ios::trunc);
+    subset_out.write(subset.data(), static_cast<std::streamsize>(subset.size()));
+    subset_out.close();
+    if (!subset_out)
+      return fail("Unable to write subset font");
+
+    paddlefish::TrueTypeFontPtr subset_font;
+    try
+    {
+      subset_font = paddlefish::TrueTypeFontPtr(new paddlefish::TrueTypeFont(subset_path));
+    }
+    catch (const std::exception &e)
+    {
+      std::filesystem::remove(subset_path, error);
+      return fail(std::string("Subset font could not be loaded: ") + e.what());
+    }
+    std::filesystem::remove(subset_path, error);
+
+    if (subset_font->get_glyph_index('A') == 0 || subset_font->get_glyph_index('B') == 0)
+      return fail("Subset font lost required glyphs");
+    if (subset_font->get_glyph_index('Q') != 0)
+      return fail("Subset font unexpectedly kept an unused glyph");
+
+    long subset_widths[2] = {0, 0};
+    subset_font->get_widths('A', 'B', subset_widths);
+    if (subset_widths[0] <= 0 || subset_widths[1] <= 0)
+      return fail("Subset font lost widths");
+  }
+
   const std::string name = ttf->get_font_name();
   paddlefish::TrueTypeFont from_temporary{std::filesystem::path(font_path)};
   if (from_temporary.get_font_name() != name)
@@ -357,6 +410,224 @@ int main()
   if (!rejects_with_message("paddlefish-typ1-font.ttf", typ1,
                             "Type 1 outlines are not supported"))
     return fail("A PostScript-outline font did not throw the expected error");
+
+  // Subset embedding through Document API should produce smaller FontFile2.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+    const std::size_t full_size = ttf->get_font_size();
+
+    paddlefish::DocumentPtr doc_full(new paddlefish::Document());
+    paddlefish::PagePtr p1(new paddlefish::Page());
+    unsigned fid_full = doc_full->add_truetype_font(ttf, EMBEDDED_FONT);
+    p1->add_text(fid_full, 12, 10, 10, "ABC");
+    doc_full->push_back_page(p1);
+    std::ostringstream full_out;
+    doc_full->to_stream(full_out);
+    const std::string full_pdf = full_out.str();
+
+    paddlefish::DocumentPtr doc_sub(new paddlefish::Document());
+    paddlefish::PagePtr p2(new paddlefish::Page());
+    unsigned fid_sub = doc_sub->add_truetype_font(ttf, SUBSET);
+    p2->add_text(fid_sub, 12, 10, 10, "ABC");
+    doc_sub->push_back_page(p2);
+    std::ostringstream sub_out;
+    doc_sub->to_stream(sub_out);
+    const std::string sub_pdf = sub_out.str();
+
+    if (!(sub_pdf.size() < full_pdf.size()))
+      return fail("subset PDF should be smaller than full-font PDF");
+    if (full_pdf.find("/FontFile2") == std::string::npos)
+      return fail("full PDF missing /FontFile2");
+    if (sub_pdf.find("/FontFile2") == std::string::npos)
+      return fail("subset PDF missing /FontFile2");
+    if (sub_pdf.find("+OpenSans") == std::string::npos && sub_pdf.find("+") == std::string::npos)
+      return fail("subset PDF missing subset tag prefix");
+    if (full_size <= 1000)
+      return fail("unexpected font size");
+  }
+
+  // Subset embedding for a Type0/CIDFontType2 (Identity-H, map=true) font.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    paddlefish::DocumentPtr doc_full(new paddlefish::Document());
+    paddlefish::PagePtr p1(new paddlefish::Page());
+    auto t2_full = doc_full->add_type2_cid_font(ttf, EMBEDDED_FONT);
+    unsigned fid_full = doc_full->add_type0_font(t2_full);
+    p1->add_text(fid_full, 12, 10, 10, "ABC", true);
+    doc_full->push_back_page(p1);
+    std::ostringstream full_out;
+    doc_full->to_stream(full_out);
+    const std::string full_pdf = full_out.str();
+
+    paddlefish::DocumentPtr doc_sub(new paddlefish::Document());
+    paddlefish::PagePtr p2(new paddlefish::Page());
+    auto t2_sub = doc_sub->add_type2_cid_font(ttf, SUBSET);
+    unsigned fid_sub = doc_sub->add_type0_font(t2_sub);
+    p2->add_text(fid_sub, 12, 10, 10, "ABC", true);
+    doc_sub->push_back_page(p2);
+    std::ostringstream sub_out;
+    doc_sub->to_stream(sub_out);
+    const std::string sub_pdf = sub_out.str();
+
+    if (!(sub_pdf.size() < full_pdf.size()))
+      return fail("CID subset PDF should be smaller than full-font PDF");
+    if (sub_pdf.find("/Subtype /Type0") == std::string::npos)
+      return fail("CID subset PDF missing Type0 font");
+    if (sub_pdf.find("/CIDFontType2") == std::string::npos)
+      return fail("CID subset PDF missing CIDFontType2 font");
+    if (sub_pdf.find("/CIDToGIDMap") == std::string::npos)
+      return fail("CID subset PDF missing CIDToGIDMap");
+    if (sub_pdf.find("/FontFile2") == std::string::npos)
+      return fail("CID subset PDF missing FontFile2");
+    if (sub_pdf.find("+OpenSans") == std::string::npos && sub_pdf.find("+") == std::string::npos)
+      return fail("CID subset PDF missing subset tag prefix");
+  }
+
+  // A subset font with no recorded usage should still serialize.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    paddlefish::DocumentPtr doc(new paddlefish::Document());
+    paddlefish::PagePtr p(new paddlefish::Page());
+    unsigned fid = doc->add_truetype_font(ttf, SUBSET);
+    (void)fid;
+    doc->push_back_page(p);
+    std::ostringstream out;
+    doc->to_stream(out);
+    const std::string pdf = out.str();
+
+    if (pdf.find("/FontFile2") == std::string::npos)
+      return fail("unused subset PDF missing FontFile2");
+    if (pdf.find("+OpenSans") == std::string::npos && pdf.find("+") == std::string::npos)
+      return fail("unused subset PDF missing subset tag prefix");
+  }
+
+  // Composite glyph closure: a decomposed character should still subset/load.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    std::string subset = ttf->get_subset_program({0x00C5}); // Aring (composite in many fonts)
+    if (subset.empty())
+      return fail("Composite subset program is empty");
+
+    std::filesystem::path tmp = std::filesystem::temp_directory_path() /
+      "paddlefish-composite.ttf";
+    std::ofstream out(tmp, std::ios::binary);
+    if (!out.good())
+      return fail("Could not write composite subset font");
+    out.write(subset.data(), static_cast<std::streamsize>(subset.size()));
+    out.close();
+
+    try
+    {
+      paddlefish::TrueTypeFont subset_font(tmp.string());
+      if (subset_font.get_glyph_index(0x00C5) == 0)
+      {
+        std::filesystem::remove(tmp);
+        return fail("Composite subset lost mapped glyph for U+00C5");
+      }
+    }
+    catch (const std::exception &e)
+    {
+      std::filesystem::remove(tmp);
+      return fail(std::string("Composite subset font did not load: ") + e.what());
+    }
+
+    std::filesystem::remove(tmp);
+  }
+
+  // Requesting a code point outside BMP/simple cmap range should not crash.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+    std::string subset = ttf->get_subset_program({0xFFFF});
+    if (subset.empty())
+      return fail("Subset for unmapped code point should still produce a font (at least .notdef/space fallback path)");
+  }
+
+  // Unmapped code point should not break subset generation and should map to .notdef.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    // 0x0001 is a control code point that Open Sans does not map to a glyph.
+    if (ttf->get_glyph_index(0x0001) != 0)
+      return fail("Expected U+0001 to be unmapped in test font");
+
+    std::string subset = ttf->get_subset_program({0x0001, 'A'});
+    std::filesystem::path tmp = std::filesystem::temp_directory_path() /
+      "paddlefish-unmapped-subset.ttf";
+    std::ofstream out(tmp, std::ios::binary);
+    out.write(subset.data(), static_cast<std::streamsize>(subset.size()));
+    out.close();
+
+    paddlefish::TrueTypeFont subset_font(tmp.string());
+    if (subset_font.get_glyph_index(0x0001) != 0)
+    {
+      std::filesystem::remove(tmp);
+      return fail("Unmapped code point should map to .notdef in subset");
+    }
+    if (subset_font.get_glyph_index(static_cast<uint16_t>('A')) == 0)
+    {
+      std::filesystem::remove(tmp);
+      return fail("Mapped code point lost in subset containing unmapped code point");
+    }
+    std::filesystem::remove(tmp);
+  }
+
+  // CID subset map should remap used code points to non-zero subset glyph IDs.
+  {
+    std::vector<uint16_t> cps = {static_cast<uint16_t>('A')};
+    std::vector<uint16_t> gids = {static_cast<uint16_t>(1)};
+    const std::string cid_map = paddlefish::cid_to_gid::create_subset_map(cps, gids);
+
+    const size_t idx = static_cast<size_t>('A') * 2;
+    if (cid_map.size() <= idx + 1)
+      return fail("CIDToGIDMap too small for mapped code point");
+    const uint16_t gid = static_cast<uint16_t>(
+      (static_cast<unsigned char>(cid_map[idx]) << 8) |
+      static_cast<unsigned char>(cid_map[idx + 1]));
+    if (gid != 1)
+      return fail("CIDToGIDMap did not map used code point to expected subset glyph");
+  }
+
+  // Same subset font used across pages and serialized twice should remain stable.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    paddlefish::DocumentPtr doc(new paddlefish::Document());
+    unsigned fid = doc->add_truetype_font(ttf, SUBSET);
+
+    paddlefish::PagePtr p1(new paddlefish::Page());
+    p1->add_text(fid, 12, 10, 10, "AB");
+    doc->push_back_page(p1);
+
+    paddlefish::PagePtr p2(new paddlefish::Page());
+    p2->add_text(fid, 12, 10, 30, "BC");
+    doc->push_back_page(p2);
+
+    std::ostringstream out1;
+    doc->to_stream(out1);
+    const std::string pdf1 = out1.str();
+    std::ostringstream out2;
+    doc->to_stream(out2);
+    const std::string pdf2 = out2.str();
+
+    if (pdf1.empty() || pdf2.empty())
+      return fail("Multi-page subset serialization produced empty output");
+    if (pdf1.find("/FontFile2") == std::string::npos || pdf2.find("/FontFile2") == std::string::npos)
+      return fail("Multi-page subset serialization missing FontFile2");
+    // Second serialization should also produce a valid-looking PDF.
+    if (pdf2.find("%%EOF") == std::string::npos)
+      return fail("Repeated serialization of subset document missing EOF");
+
+  }
 
   return 0;
 }

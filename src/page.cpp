@@ -21,6 +21,8 @@
 #include <paddlefish/util.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace paddlefish {
 
@@ -192,6 +194,30 @@ void Page::add_image_mask(const unsigned char *bytes,
   ++images_count;
 
   return;
+}
+
+void Page::mark_font_use(unsigned font_id, const std::string &chars)
+{
+  if (font_id == 0)
+    return;
+  auto &used = font_uses[font_id];
+  for (size_t i = 0; i < chars.size(); ++i)
+    used[static_cast<unsigned char>(chars[i])] = true;
+  if (document_ptr)
+    document_ptr->mark_font_use(font_id, chars);
+}
+
+void Page::mark_font_use(unsigned font_id, const std::vector<std::string> &chars)
+{
+  if (font_id == 0)
+    return;
+  auto &used = font_uses[font_id];
+  for (size_t i = 0; i < chars.size(); ++i)
+    for (size_t j = 0; j < chars[i].size(); ++j)
+      used[static_cast<unsigned char>(chars[i][j])] = true;
+  if (document_ptr)
+    for (size_t i = 0; i < chars.size(); ++i)
+      document_ptr->mark_font_use(font_id, chars[i]);
 }
 
 void Page::add_command(const std::string &command)

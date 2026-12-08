@@ -95,16 +95,15 @@ unsigned Document::add_standard_type1_font(const std::string& font_name)
   return first_body_object_number + total_body_objects - 1;
 }
 
-unsigned Document::add_truetype_font(TrueTypeFontPtr font, bool embed)
+unsigned Document::add_truetype_font(TrueTypeFontPtr font, unsigned embed_mode)
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  FontPtr f(new Font(Font::Type::TRUE_TYPE, font,
-                     (embed ? EMBEDDED_FONT : NOT_EMBEDDED)));
+  FontPtr f(new Font(Font::Type::TRUE_TYPE, font, embed_mode));
 
   unsigned widths_id = add_custom_object(f->get_widths());
   f->set_widths_ref(widths_id);
 
-  if (f->get_embedding() != NOT_EMBEDDED)
+  if (f->get_embedding() == EMBEDDED_FONT)
   {
     // Embed the bytes that were read and validated when the font was loaded.
     // Do not re-read the file here: the file could have changed since the
@@ -115,8 +114,14 @@ PADDLEFISH_ONLY_TRUETYPE(
       f->set_font_file_ref(add_custom_stream(
         font_program,
         "   /Length1 " + util::to_str(font_program.size()),
-        embed));
+        true));
     }
+  }
+  else if (f->get_embedding() == SUBSET)
+  {
+    // The subset program depends on glyph usage collected from pages, so it is
+    // built and embedded during to_stream() (finalize_subsets()).
+    f->set_font_file_ref(add_custom_stream(std::string()));
   }
 
   unsigned fd_id = add_custom_object(f->get_font_descriptor());
@@ -130,12 +135,10 @@ PADDLEFISH_ONLY_TRUETYPE(
 }
 
 std::pair<unsigned, std::string> Document::add_type2_cid_font
-  (TrueTypeFontPtr font, bool embed, const std::string &name)
+  (TrueTypeFontPtr font, unsigned embed_mode, const std::string &name)
 {
 PADDLEFISH_ONLY_TRUETYPE(
-  FontPtr f(new Font(Font::Type::CID_TYPE_2,
-                     font,
-                     (embed ? EMBEDDED_FONT : NOT_EMBEDDED)));
+  FontPtr f(new Font(Font::Type::CID_TYPE_2, font, embed_mode));
 
   if ("" != name)
     f->set_name(name);
@@ -143,12 +146,14 @@ PADDLEFISH_ONLY_TRUETYPE(
   unsigned widths_id = add_custom_object(f->get_widths());
   f->set_widths_ref(widths_id);
 
-  unsigned cid_to_gid_map_id = add_custom_stream(cid_to_gid::create_map(font));
+  // For full embedding use the full CIDToGID map now. For subsetting, the
+  // final map depends on glyph usage and is built during to_stream().
+  if (f->get_embedding() == SUBSET)
+    f->set_map_ref(add_custom_stream(std::string()));
+  else
+    f->set_map_ref(add_custom_stream(cid_to_gid::create_map(font)));
 
-  // Set the reference to the CID to GID map.
-  f->set_map_ref(cid_to_gid_map_id);
-
-  if (f->get_embedding() != NOT_EMBEDDED)
+  if (f->get_embedding() == EMBEDDED_FONT)
   {
     // Embed the bytes that were read and validated when the font was loaded.
     // Do not re-read the file here: the file could have changed since the
@@ -159,8 +164,14 @@ PADDLEFISH_ONLY_TRUETYPE(
       f->set_font_file_ref(add_custom_stream(
         font_program,
         "   /Length1 " + util::to_str(font_program.size()),
-        embed));
+        true));
     }
+  }
+  else if (f->get_embedding() == SUBSET)
+  {
+    // The subset program depends on glyph usage collected from pages, so it is
+    // built and embedded during to_stream() (finalize_subsets()).
+    f->set_font_file_ref(add_custom_stream(std::string()));
   }
 
   unsigned fd_id = add_custom_object(f->get_font_descriptor());
@@ -182,7 +193,9 @@ unsigned Document::add_type0_font(std::pair<unsigned, std::string> t2_font)
     "\n   /Encoding /Identity-H\n   /DescendantFonts [" +
     util::to_str(t2_font.first) + " 0 R]\n>>";
 
-  return add_custom_object(object);
+  unsigned id = add_custom_object(object);
+  type0_descendants[id] = t2_font.first;
+  return id;
 }
 
 unsigned Document::add_icc_color_profile(const std::string& filename,
@@ -351,6 +364,9 @@ std::ostream& Document::to_stream(std::ostream &out_stream)
     add_ocg_list(p->get_ocgs());
   }
 
+  // Build subset font programs once all text usage is known.
+  finalize_subsets();
+
   // Write to the stream the four components of the document.
   write_header(out_stream);
   write_objects(out_stream);
@@ -358,6 +374,24 @@ std::ostream& Document::to_stream(std::ostream &out_stream)
   write_trailer(out_stream);
 
   return out_stream;
+}
+
+void Document::mark_font_use(unsigned font_id, const std::string &chars)
+{
+  unsigned actual_id = font_id;
+  auto it = type0_descendants.find(font_id);
+  if (it != type0_descendants.end())
+    actual_id = it->second;
+
+  const unsigned idx = (actual_id >= first_body_object_number)
+    ? (actual_id - first_body_object_number)
+    : static_cast<unsigned>(-1);
+  if (idx >= body_objects.size())
+    return;
+  auto &obj = body_objects[idx];
+  if (!obj || obj->get_type() != PdfObject::Type::FONT)
+    return;
+  std::dynamic_pointer_cast<Font>(obj)->mark_used_chars(chars);
 }
 
 std::ostream& Document::write_header(std::ostream &out_stream)
@@ -593,6 +627,139 @@ unsigned Document::add_custom_object(const std::string &object_contents)
   ++total_body_objects;
 
   return first_body_object_number + total_body_objects - 1;
+}
+
+void Document::finalize_subsets()
+{
+#ifdef PADDLEFISH_USE_STB_TRUETYPE
+  // Collect usage from pages (covers cases where text was added before
+  // document knew about it via mark_font_use).
+  for (auto const &p : pages)
+  {
+    const auto &uses = p->get_font_uses();
+    for (auto const &kv : uses)
+    {
+      unsigned actual_id = kv.first;
+      auto it = type0_descendants.find(kv.first);
+      if (it != type0_descendants.end())
+        actual_id = it->second;
+      const unsigned idx = (actual_id >= first_body_object_number)
+        ? (actual_id - first_body_object_number)
+        : static_cast<unsigned>(-1);
+      if (idx >= body_objects.size())
+        continue;
+      auto &obj = body_objects[idx];
+      if (!obj || obj->get_type() != PdfObject::Type::FONT)
+        continue;
+      auto f = std::dynamic_pointer_cast<Font>(obj);
+      for (unsigned c = 0; c < 256; ++c)
+      {
+        if (kv.second[c])
+        {
+          std::string one(1, static_cast<char>(c));
+          f->mark_used_chars(one);
+        }
+      }
+    }
+  }
+
+  for (size_t i = 0; i < body_objects.size(); ++i)
+  {
+    auto &obj = body_objects[i];
+    if (!obj || obj->get_type() != PdfObject::Type::FONT)
+      continue;
+    auto f = std::dynamic_pointer_cast<Font>(obj);
+    if (f->get_embedding() != SUBSET)
+      continue;
+
+    // Rebuild font program and dependent objects now that usage is known.
+    f->rebuild_subset();
+    const std::string font_program = f->get_font_program();
+    if (font_program.empty())
+      continue;
+
+    if (f->get_font_file_ref() != 0)
+    {
+      const unsigned ref = f->get_font_file_ref();
+      const unsigned idx = (ref >= first_body_object_number) ? (ref - first_body_object_number)
+                                                             : static_cast<unsigned>(-1);
+      if (idx < body_objects.size() && body_objects[idx] &&
+          body_objects[idx]->get_type() == PdfObject::Type::CUSTOM_OBJECT)
+      {
+        auto co = std::dynamic_pointer_cast<CustomObject>(body_objects[idx]);
+        std::string stream_data = font_program;
+        bool use_flate = false;
+#ifdef PADDLEFISH_USE_ZLIB
+        use_flate = true;
+        stream_data = flate::deflate_buffer(font_program.c_str(), static_cast<unsigned>(font_program.size()));
+#endif
+        std::string object_contents("<< /Length " + util::to_str(stream_data.size()) + "\n");
+        object_contents += "   /Length1 " + util::to_str(font_program.size()) + "\n";
+        if (use_flate)
+          object_contents += "   /Filter [ /FlateDecode ]\n";
+        object_contents += ">>\nstream\n" + stream_data + "\nendstream";
+        co->set_contents(object_contents);
+      }
+    }
+
+    // Update CIDToGIDMap for subset CID fonts.
+    if (f->get_map_ref() != 0)
+    {
+      const unsigned ref = f->get_map_ref();
+      const unsigned idx = (ref >= first_body_object_number) ? (ref - first_body_object_number)
+                                                             : static_cast<unsigned>(-1);
+      if (idx < body_objects.size() && body_objects[idx] &&
+          body_objects[idx]->get_type() == PdfObject::Type::CUSTOM_OBJECT)
+      {
+        auto co = std::dynamic_pointer_cast<CustomObject>(body_objects[idx]);
+        std::vector<uint16_t> cps = f->get_used_code_points();
+        std::vector<uint16_t> gids;
+        gids.reserve(cps.size());
+        for (size_t k = 0; k < cps.size(); ++k)
+          gids.push_back(f->get_subset_glyph_id(cps[k]));
+        const std::string map = cid_to_gid::create_subset_map(cps, gids);
+        std::string stream_data = map;
+        bool use_flate = false;
+#ifdef PADDLEFISH_USE_ZLIB
+        use_flate = true;
+        stream_data = flate::deflate_buffer(map.c_str(), static_cast<unsigned>(map.size()));
+#endif
+        std::string object_contents("<< /Length " + util::to_str(stream_data.size()) + "\n");
+        if (use_flate)
+          object_contents += "   /Filter [ /FlateDecode ]\n";
+        object_contents += ">>\nstream\n" + stream_data + "\nendstream";
+        co->set_contents(object_contents);
+      }
+    }
+
+    // Refresh widths and descriptor.
+    if (f->get_widths_ref() != 0)
+    {
+      const unsigned ref = f->get_widths_ref();
+      const unsigned idx = (ref >= first_body_object_number) ? (ref - first_body_object_number)
+                                                             : static_cast<unsigned>(-1);
+      if (idx < body_objects.size() && body_objects[idx] &&
+          body_objects[idx]->get_type() == PdfObject::Type::CUSTOM_OBJECT)
+      {
+        auto co = std::dynamic_pointer_cast<CustomObject>(body_objects[idx]);
+        co->set_contents(f->get_widths());
+      }
+    }
+    if (f->get_font_descriptor_ref() != 0)
+    {
+      const unsigned ref = f->get_font_descriptor_ref();
+      const unsigned idx = (ref >= first_body_object_number) ? (ref - first_body_object_number)
+                                                             : static_cast<unsigned>(-1);
+      if (idx < body_objects.size() && body_objects[idx] &&
+          body_objects[idx]->get_type() == PdfObject::Type::CUSTOM_OBJECT)
+      {
+        auto co = std::dynamic_pointer_cast<CustomObject>(body_objects[idx]);
+        co->set_contents(f->get_font_descriptor());
+      }
+    }
+
+  }
+#endif
 }
 
 unsigned Document::add_image_resource(const unsigned char *bytes,

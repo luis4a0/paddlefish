@@ -20,6 +20,7 @@
 #include <paddlefish/util.h>
 
 #include <atomic>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
@@ -83,6 +84,106 @@ const std::string Font::generate_tag()
   }
 
   return tag;
+}
+
+void Font::mark_used_chars(const std::string &chars)
+{
+  for (size_t i = 0; i < chars.size(); ++i)
+    used_chars[static_cast<unsigned char>(chars[i])] = true;
+}
+
+std::vector<uint16_t> Font::get_used_code_points() const
+{
+  std::vector<uint16_t> cps;
+  bool has_use = false;
+  for (unsigned i = 0; i < used_chars.size(); ++i)
+  {
+    if (used_chars[i])
+    {
+      cps.push_back(static_cast<uint16_t>(i));
+      has_use = true;
+    }
+  }
+  if (!has_use)
+  {
+    // Keep a minimal valid subset if nothing was tracked.
+    cps.push_back(static_cast<uint16_t>(' '));
+  }
+  return cps;
+}
+
+void Font::ensure_subset_built() const
+{
+  if (subset_built)
+    return;
+  if (embedding != SUBSET || !ttf)
+  {
+    subset_built = true;
+    return;
+  }
+  rebuild_subset();
+}
+
+void Font::rebuild_subset() const
+{
+PADDLEFISH_ONLY_TRUETYPE(
+  if (embedding != SUBSET || !ttf)
+    return;
+  subset_code_points = get_used_code_points();
+  subset_program_cache = ttf->get_subset_program(subset_code_points);
+
+  // Build mapping code point -> glyph id in the subset program.
+  subset_glyph_ids.assign(subset_code_points.size(), 0);
+  std::vector<uint16_t> glyph_list;
+  glyph_list.push_back(0);
+  std::vector<unsigned char> seen;
+  uint16_t max_gid = 0;
+  std::vector<uint16_t> old_gids(subset_code_points.size(), 0);
+  for (size_t i = 0; i < subset_code_points.size(); ++i)
+  {
+    old_gids[i] = ttf->get_glyph_index(subset_code_points[i]);
+    if (old_gids[i] > max_gid) max_gid = old_gids[i];
+  }
+  seen.assign(static_cast<size_t>(max_gid) + 1, 0);
+  seen[0] = 1;
+  for (size_t i = 0; i < old_gids.size(); ++i)
+  {
+    uint16_t gid = old_gids[i];
+    if (gid == 0) continue;
+    if (gid >= seen.size()) seen.resize(static_cast<size_t>(gid) + 1, 0);
+    if (!seen[gid])
+    {
+      seen[gid] = 1;
+      glyph_list.push_back(gid);
+    }
+  }
+  std::vector<uint16_t> old_to_new(static_cast<size_t>(max_gid) + 1, 0);
+  for (size_t i = 0; i < glyph_list.size(); ++i)
+  {
+    uint16_t gid = glyph_list[i];
+    if (gid >= old_to_new.size()) old_to_new.resize(static_cast<size_t>(gid) + 1, 0);
+    old_to_new[gid] = static_cast<uint16_t>(i);
+  }
+  for (size_t i = 0; i < subset_code_points.size(); ++i)
+  {
+    uint16_t gid = old_gids[i];
+    subset_glyph_ids[i] = (gid < old_to_new.size()) ? old_to_new[gid] : 0;
+  }
+  subset_built = true;
+)
+}
+
+uint16_t Font::get_subset_glyph_id(uint16_t code_point) const
+{
+  if (embedding != SUBSET)
+  {
+    return ttf ? ttf->get_glyph_index(code_point) : 0;
+  }
+  ensure_subset_built();
+  for (size_t i = 0; i < subset_code_points.size(); ++i)
+    if (subset_code_points[i] == code_point)
+      return subset_glyph_ids[i];
+  return 0;
 }
 
 std::string Font::get_widths() const
@@ -198,6 +299,12 @@ const std::string Font::get_font_program() const
 PADDLEFISH_ONLY_TRUETYPE(
   if (embedding == NOT_EMBEDDED || !ttf)
     return std::string();
+
+  if (embedding == SUBSET)
+  {
+    ensure_subset_built();
+    return subset_program_cache;
+  }
 
   const unsigned char *data = ttf->get_font_data();
   const std::size_t size = ttf->get_font_size();
