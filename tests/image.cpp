@@ -117,6 +117,35 @@ int main()
     doc2->to_stream(pdf2);
     if (!contains(pdf2.str(), "/ColorSpace /DeviceGray"))
       return fail("STB JPEG explicit colorspace override missing");
+
+    // Non-JPEG input must be rejected by JPEG helpers.
+    const std::string not_jpeg = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/sRGB.icc";
+    bool rejected = false;
+    try
+    {
+      paddlefish::Page p3;
+      p3.add_jpeg_image(not_jpeg, 10, 10, 100, 100, COLORSPACE_AUTO);
+    }
+    catch (const std::runtime_error &)
+    {
+      rejected = true;
+    }
+    if (!rejected)
+      return fail("non-JPEG file should be rejected by add_jpeg_image");
+
+    rejected = false;
+    try
+    {
+      paddlefish::Page p4;
+      p4.add_jpeg_image(std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/no-such-file.jpg",
+                        10, 10, 100, 100, COLORSPACE_AUTO);
+    }
+    catch (const std::runtime_error &)
+    {
+      rejected = true;
+    }
+    if (!rejected)
+      return fail("missing JPEG file should be rejected by add_jpeg_image");
   }
 #else
   (void)fail;

@@ -20,6 +20,7 @@
 #include <paddlefish/page.h>
 #include <paddlefish/util.h>
 
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -96,9 +97,22 @@ void Page::add_jpeg_image(const std::string &filename,
 #ifdef PADDLEFISH_USE_STB_IMAGE
 namespace {
 
+bool is_jpeg_file(const std::string &filename)
+{
+  std::ifstream f(filename, std::ios::binary);
+  if (!f)
+    return false;
+  unsigned char sig[3] = {0, 0, 0};
+  f.read(reinterpret_cast<char*>(sig), 3);
+  return f.gcount() == 3 && sig[0] == 0xFF && sig[1] == 0xD8 && sig[2] == 0xFF;
+}
+
 unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_cs,
                                int &width, int &height)
 {
+  if (!is_jpeg_file(filename))
+    throw std::runtime_error("File '" + filename + "' is not a JPEG image");
+
   int comp = 0;
   if (!stbi_info(filename.c_str(), &width, &height, &comp))
   {
