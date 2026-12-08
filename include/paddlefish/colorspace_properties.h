@@ -28,6 +28,12 @@ namespace paddlefish {
 #define COLORSPACE_DEVICECMYK 2
 #define COLORSPACE_PATTERN 3
 
+// When using STB Image, this sentinel asks Paddlefish to infer the colorspace
+// from the image file contents.
+#ifdef PADDLEFISH_USE_STB_IMAGE
+#define COLORSPACE_AUTO ((unsigned)-1)
+#endif
+
 struct ColorspaceProperties
 {
   enum class Type:std::uint8_t

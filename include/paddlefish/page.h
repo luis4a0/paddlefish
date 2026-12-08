@@ -66,7 +66,7 @@ class Page{
                             double x_pos,
                             double y_pos,
                             double width,
-                            double weight,
+                            double height,
                             unsigned cs = COLORSPACE_DEVICERGB);
 
         // Analogously to the previous function, this one adds a JPEG image to
@@ -77,6 +77,23 @@ class Page{
                             unsigned jpeg_height,
                             double *matrix23,
                             unsigned cs = COLORSPACE_DEVICERGB);
+
+#ifdef PADDLEFISH_USE_STB_IMAGE
+        // Adds a JPEG image to the page, reading its intrinsic pixel size and
+        // (when cs == COLORSPACE_AUTO) its colorspace from the file using
+        // STB Image. The JPEG bytes are copied as-is (no re-encoding).
+        void add_jpeg_image(const std::string &filename,
+                            double x_pos,
+                            double y_pos,
+                            double width,
+                            double height,
+                            unsigned cs = COLORSPACE_AUTO);
+
+        // Same as above, with placement/size given by a 2x3 matrix.
+        void add_jpeg_image(const std::string &filename,
+                            double *matrix23,
+                            unsigned cs = COLORSPACE_AUTO);
+#endif
 
         // Adds an image given its bytes, size and position.
         void add_image_bytes(const unsigned char *bytes,

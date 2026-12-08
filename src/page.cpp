@@ -21,8 +21,13 @@
 #include <paddlefish/util.h>
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifdef PADDLEFISH_USE_STB_IMAGE
+#include <stb_image.h>
+#endif
 
 namespace paddlefish {
 
@@ -87,6 +92,68 @@ void Page::add_jpeg_image(const std::string &filename,
 
   return;
 }
+
+#ifdef PADDLEFISH_USE_STB_IMAGE
+namespace {
+
+unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_cs,
+                               int &width, int &height)
+{
+  int comp = 0;
+  if (!stbi_info(filename.c_str(), &width, &height, &comp))
+  {
+    const char *reason = stbi_failure_reason();
+    throw std::runtime_error("Failed to read image info from '" + filename +
+                             "': " + (reason ? reason : "unknown error"));
+  }
+
+  if (width <= 0 || height <= 0)
+    throw std::runtime_error("Invalid image size in '" + filename + "'");
+
+  if (requested_cs != COLORSPACE_AUTO)
+    return requested_cs;
+
+  switch (comp)
+  {
+    case 1:
+      return COLORSPACE_DEVICEGRAY;
+    case 3:
+      return COLORSPACE_DEVICERGB;
+    case 4:
+      return COLORSPACE_DEVICECMYK;
+    default:
+      throw std::runtime_error("Unsupported JPEG component count in '" +
+                               filename + "'");
+  }
+}
+
+} // namespace
+
+void Page::add_jpeg_image(const std::string &filename,
+                          double x_pos,
+                          double y_pos,
+                          double width,
+                          double height,
+                          unsigned cs)
+{
+  int w = 0;
+  int h = 0;
+  const unsigned resolved_cs = infer_jpeg_colorspace(filename, cs, w, h);
+  add_jpeg_image(filename, static_cast<unsigned>(w), static_cast<unsigned>(h),
+                 x_pos, y_pos, width, height, resolved_cs);
+}
+
+void Page::add_jpeg_image(const std::string &filename,
+                          double *matrix23,
+                          unsigned cs)
+{
+  int w = 0;
+  int h = 0;
+  const unsigned resolved_cs = infer_jpeg_colorspace(filename, cs, w, h);
+  add_jpeg_image(filename, static_cast<unsigned>(w), static_cast<unsigned>(h),
+                 matrix23, resolved_cs);
+}
+#endif
 
 void Page::add_image_bytes(const unsigned char *bytes,
                            const unsigned char *soft_mask,

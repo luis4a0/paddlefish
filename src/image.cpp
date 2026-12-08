@@ -362,6 +362,9 @@ std::string Image::get_colorspace_string()const
   case COLORSPACE_DEVICEGRAY:
     return "/DeviceGray";
     break;
+  case COLORSPACE_DEVICECMYK:
+    return "/DeviceCMYK";
+    break;
   default:
     return util::to_str(colorspace) + " 0 R";
     break;
