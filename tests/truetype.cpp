@@ -500,5 +500,49 @@ int main()
       return fail("unused subset PDF missing subset tag prefix");
   }
 
+  // Composite glyph closure: a decomposed character should still subset/load.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    std::string subset = ttf->get_subset_program({0x00C5}); // Aring (composite in many fonts)
+    if (subset.empty())
+      return fail("Composite subset program is empty");
+
+    std::filesystem::path tmp = std::filesystem::temp_directory_path() /
+      "paddlefish-composite.ttf";
+    std::ofstream out(tmp, std::ios::binary);
+    if (!out.good())
+      return fail("Could not write composite subset font");
+    out.write(subset.data(), static_cast<std::streamsize>(subset.size()));
+    out.close();
+
+    try
+    {
+      paddlefish::TrueTypeFont subset_font(tmp.string());
+      if (subset_font.get_glyph_index(0x00C5) == 0)
+      {
+        std::filesystem::remove(tmp);
+        return fail("Composite subset lost mapped glyph for U+00C5");
+      }
+    }
+    catch (const std::exception &e)
+    {
+      std::filesystem::remove(tmp);
+      return fail(std::string("Composite subset font did not load: ") + e.what());
+    }
+
+    std::filesystem::remove(tmp);
+  }
+
+  // Requesting a code point outside BMP/simple cmap range should not crash.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+    std::string subset = ttf->get_subset_program({0xFFFF});
+    if (subset.empty())
+      return fail("Subset for unmapped code point should still produce a font (at least .notdef/space fallback path)");
+  }
+
   return 0;
 }
