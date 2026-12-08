@@ -46,11 +46,11 @@ int main(int, char **argv)
   // Create a pointer to the font.
   paddlefish::TrueTypeFontPtr ttf_ptr(new paddlefish::TrueTypeFont(font_file));
 
-  // Add the font to the document as a TTF.
-  unsigned id_ttf1 = d->add_truetype_font(ttf_ptr, true);
+  // Add the font to the document as a subset TTF.
+  unsigned id_ttf1 = d->add_truetype_font(ttf_ptr, SUBSET);
 
-  // Add as a Type 2 CID font, encapsulated in a Type 0 font.
-  auto t2_font = d->add_type2_cid_font(ttf_ptr, true);
+  // Add as a subset Type 2 CID font, encapsulated in a Type 0 font.
+  auto t2_font = d->add_type2_cid_font(ttf_ptr, SUBSET);
   unsigned id_ttf2 = d->add_type0_font(t2_font);
 
   p->add_text(id_ttf1, 16, MILIMETERS(5), MILIMETERS(5), "Paddlefish");

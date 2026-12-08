@@ -65,8 +65,15 @@ The 14 standard Type 1 fonts are supported, as well as TrueType fonts through
 the [STB TrueType library](https://github.com/nothings/stb). The latter can be
 disabled with the `PADDLEFISH_USE_STB_TRUETYPE` flag in CMake. Only fonts with
 `glyf` outlines are embedded; CFF-based OpenType fonts (`OTTO`) and other
-PostScript-outline fonts (`typ1`) are rejected. Font subsetting is not
-currently supported but we plan to do this in the future.
+PostScript-outline fonts (`typ1`) are rejected.
+
+TrueType glyf subsetting is supported. Pass `SUBSET` as the embed mode to
+`add_truetype_font()` / `add_type2_cid_font()` to embed only the glyphs used by
+text drawn with that font (including `.notdef` and composite-glyph components).
+Character usage is collected from `Page::add_text()` calls; text inserted via
+raw PDF commands is not tracked automatically. If no usage was recorded, a
+minimal subset is embedded. Use `EMBEDDED_FONT` to embed the full font program
+or `NOT_EMBEDDED` to reference it.
 
 Font files are checked for structural consistency before being handed to STB.
 This is a best-effort preflight, not a security boundary: STB explicitly does
