@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace paddlefish {
 
@@ -67,20 +68,35 @@ public:
   // Get a string containing the font program if possible.
   const std::string get_font_program() const;
 
+  // Record character codes used by this font (for subsetting).
+  void mark_used_chars(const std::string &chars);
+  bool has_used_chars() const { return !used_chars.empty(); }
+  std::vector<uint16_t> get_used_code_points() const;
+
+  // For subset fonts, return the glyph id used in the subset program.
+  uint16_t get_subset_glyph_id(uint16_t code_point) const;
+
+  // Rebuild cached subset using currently marked chars.
+  void rebuild_subset() const;
+
   // Set the object number of the widths array.
   void set_widths_ref(unsigned ref) { widths_ref = ref; }
+  unsigned get_widths_ref() const { return widths_ref; }
 
   // Set the object number of the font descriptor.
   void set_font_descriptor_ref(unsigned ref) { font_descriptor_ref = ref; }
+  unsigned get_font_descriptor_ref() const { return font_descriptor_ref; }
 
   // Set the object number containing the stream with the font program.
   void set_font_file_ref(unsigned ref) { font_file_ref = ref; }
+  unsigned get_font_file_ref() const { return font_file_ref; }
 
   // Set the object number of the descendant font.
   void set_descendant_ref(unsigned ref) { descendant_ref = ref; }
 
   // Set the object number of the CID to GID map.
   void set_map_ref(unsigned ref) { map_ref = ref; }
+  unsigned get_map_ref() const { return map_ref; }
 
   // Get a string containing the font object to write on the PDF. The
   // references to widths and font descriptor must be set.
@@ -102,6 +118,14 @@ private:
   Font::Type type = Font::Type::STANDARD_TYPE_1;
   std::string base_font;
   std::string base_font_tag;
+  std::array<bool, 256> used_chars{};
+
+  // Cached subset data (built lazily for SUBSET embedding).
+  mutable bool subset_built = false;
+  mutable std::string subset_program_cache;
+  mutable std::vector<uint16_t> subset_code_points;
+  mutable std::vector<uint16_t> subset_glyph_ids; // parallel to subset_code_points
+  void ensure_subset_built() const;
 
   TrueTypeFontPtr ttf;
 

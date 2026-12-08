@@ -19,6 +19,7 @@
 #define PADDLEFISH_CID_TO_GID_H
 
 #include <string>
+#include <vector>
 
 #include "truetype.h"
 
@@ -29,6 +30,11 @@ namespace cid_to_gid{
 std::string default_map();
 
 std::string create_map(TrueTypeFontPtr font);
+
+// Build a CIDToGIDMap for a subset font where CIDs are code points and
+// gids are the glyph IDs in the subset font program.
+std::string create_subset_map(const std::vector<uint16_t> &code_points,
+                              const std::vector<uint16_t> &glyph_ids);
 
 } // namespace cid_to_gid
 } // namespace paddlefish

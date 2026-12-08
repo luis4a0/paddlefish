@@ -27,6 +27,7 @@
 #include "resources_dict.h"
 #include "pdf_object.h"
 #include "truetype.h"
+#include "font.h"
 
 #include <ios>
 #include <ostream>
@@ -68,15 +69,18 @@ class Document{
         unsigned add_standard_type1_font(const std::string& font_name);
 
         // Add a TrueType font to the document, returning the font identifier
-        // analogous to the above function.
-        unsigned add_truetype_font(TrueTypeFontPtr font, bool embed = false);
+        // analogous to the above function. embed_mode: NOT_EMBEDDED, EMBEDDED_FONT, SUBSET.
+        // A bool is accepted for backward compatibility (true == EMBEDDED_FONT).
+        unsigned add_truetype_font(TrueTypeFontPtr font, unsigned embed_mode = NOT_EMBEDDED);
 
         // Type 2 fonts cannot be directly referenced on the PDF. They must be
         // encapsulated as Type 0. This function adds a TrueType font as a Type
         // 2 CID font. It returns the object identifier and font's name.
+        // embed_mode: NOT_EMBEDDED, EMBEDDED_FONT, SUBSET.
+        // A bool is accepted for backward compatibility (true == EMBEDDED_FONT).
         std::pair<unsigned, std::string> add_type2_cid_font(
           TrueTypeFontPtr font,
-          bool embed = false,
+          unsigned embed_mode = NOT_EMBEDDED,
           const std::string &name = "");
 
         // Add a Type 0 font with the CID Type 2 font given as argument as
@@ -136,6 +140,9 @@ class Document{
 
         // To get the object representing document information.
         Info& get_info() { return document_information; }
+
+        // Record character codes used by a font (for subsetting).
+        void mark_font_use(unsigned font_id, const std::string &chars);
 
         // To add a comment to the file
         void add_comment(const std::string &comment);
@@ -272,6 +279,8 @@ class Document{
         std::ostream& write_xref(std::ostream &out_stream);
         std::ostream& write_trailer(std::ostream &out_stream);
 
+        void finalize_subsets();
+
     private:
         // Each object has an offset in bytes from the start of the file.
         // We will compute them as long as we output the document and its
@@ -315,6 +324,9 @@ class Document{
         image_resource_map image_colorspaces;
         // The optional content groups (OCG's) used in the document.
         std::vector<OcgPtr> ocgs;
+
+        // Map Type0 font object id -> descendant CID font object id.
+        std::unordered_map<unsigned, unsigned> type0_descendants;
 };
 
 } // namespace paddlefish

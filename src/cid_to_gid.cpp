@@ -112,6 +112,25 @@ PADDLEFISH_ONLY_TRUETYPE(
 )
 }
 
+std::string create_subset_map(const std::vector<uint16_t> &code_points,
+                              const std::vector<uint16_t> &glyph_ids)
+{
+  uint16_t max_cp = 0;
+  for (size_t i = 0; i < code_points.size(); ++i)
+    if (code_points[i] > max_cp) max_cp = code_points[i];
+  std::string map(2 * (static_cast<std::size_t>(max_cp) + 1), static_cast<char>(0x00));
+  for (size_t i = 0; i < code_points.size() && i < glyph_ids.size(); ++i)
+  {
+    const uint16_t cp = code_points[i];
+    const uint16_t gid = glyph_ids[i];
+    if (gid == 0) continue;
+    const std::size_t index = static_cast<std::size_t>(cp);
+    map[2 * index] = static_cast<unsigned char>(gid / 0x100);
+    map[2 * index + 1] = static_cast<unsigned char>(gid % 0x100);
+  }
+  return map;
+}
+
 } // namespace cid_to_gid
 } // namespace paddlefish
 

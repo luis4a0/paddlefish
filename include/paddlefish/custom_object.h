@@ -47,6 +47,7 @@ public:
   std::ostream& to_stream(std::ostream &os) const { return os << get_contents(); }
 
   const std::string get_contents() const { return contents; }
+  void set_contents(const std::string &s) { contents = s; }
 
 protected:
 
