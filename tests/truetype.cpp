@@ -31,6 +31,10 @@
 #include <type_traits>
 #include <vector>
 
+#include <paddlefish/document.h>
+#include <paddlefish/page.h>
+#include <paddlefish/text.h>
+
 static_assert(!std::is_copy_constructible<paddlefish::TrueTypeFont>::value,
               "TrueTypeFont must not be copy-constructible");
 static_assert(!std::is_copy_assignable<paddlefish::TrueTypeFont>::value,
@@ -400,6 +404,101 @@ int main()
   if (!rejects_with_message("paddlefish-typ1-font.ttf", typ1,
                             "Type 1 outlines are not supported"))
     return fail("A PostScript-outline font did not throw the expected error");
+
+  // Subset embedding through Document API should produce smaller FontFile2.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+    const std::size_t full_size = ttf->get_font_size();
+
+    paddlefish::DocumentPtr doc_full(new paddlefish::Document());
+    paddlefish::PagePtr p1(new paddlefish::Page());
+    unsigned fid_full = doc_full->add_truetype_font(ttf, EMBEDDED_FONT);
+    p1->add_text(fid_full, 12, 10, 10, "ABC");
+    doc_full->push_back_page(p1);
+    std::ostringstream full_out;
+    doc_full->to_stream(full_out);
+    const std::string full_pdf = full_out.str();
+
+    paddlefish::DocumentPtr doc_sub(new paddlefish::Document());
+    paddlefish::PagePtr p2(new paddlefish::Page());
+    unsigned fid_sub = doc_sub->add_truetype_font(ttf, SUBSET);
+    p2->add_text(fid_sub, 12, 10, 10, "ABC");
+    doc_sub->push_back_page(p2);
+    std::ostringstream sub_out;
+    doc_sub->to_stream(sub_out);
+    const std::string sub_pdf = sub_out.str();
+
+    if (!(sub_pdf.size() < full_pdf.size()))
+      return fail("subset PDF should be smaller than full-font PDF");
+    if (full_pdf.find("/FontFile2") == std::string::npos)
+      return fail("full PDF missing /FontFile2");
+    if (sub_pdf.find("/FontFile2") == std::string::npos)
+      return fail("subset PDF missing /FontFile2");
+    if (sub_pdf.find("+OpenSans") == std::string::npos && sub_pdf.find("+") == std::string::npos)
+      return fail("subset PDF missing subset tag prefix");
+    if (full_size <= 1000)
+      return fail("unexpected font size");
+  }
+
+  // Subset embedding for a Type0/CIDFontType2 (Identity-H, map=true) font.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    paddlefish::DocumentPtr doc_full(new paddlefish::Document());
+    paddlefish::PagePtr p1(new paddlefish::Page());
+    auto t2_full = doc_full->add_type2_cid_font(ttf, EMBEDDED_FONT);
+    unsigned fid_full = doc_full->add_type0_font(t2_full);
+    p1->add_text(fid_full, 12, 10, 10, "ABC", true);
+    doc_full->push_back_page(p1);
+    std::ostringstream full_out;
+    doc_full->to_stream(full_out);
+    const std::string full_pdf = full_out.str();
+
+    paddlefish::DocumentPtr doc_sub(new paddlefish::Document());
+    paddlefish::PagePtr p2(new paddlefish::Page());
+    auto t2_sub = doc_sub->add_type2_cid_font(ttf, SUBSET);
+    unsigned fid_sub = doc_sub->add_type0_font(t2_sub);
+    p2->add_text(fid_sub, 12, 10, 10, "ABC", true);
+    doc_sub->push_back_page(p2);
+    std::ostringstream sub_out;
+    doc_sub->to_stream(sub_out);
+    const std::string sub_pdf = sub_out.str();
+
+    if (!(sub_pdf.size() < full_pdf.size()))
+      return fail("CID subset PDF should be smaller than full-font PDF");
+    if (sub_pdf.find("/Subtype /Type0") == std::string::npos)
+      return fail("CID subset PDF missing Type0 font");
+    if (sub_pdf.find("/CIDFontType2") == std::string::npos)
+      return fail("CID subset PDF missing CIDFontType2 font");
+    if (sub_pdf.find("/CIDToGIDMap") == std::string::npos)
+      return fail("CID subset PDF missing CIDToGIDMap");
+    if (sub_pdf.find("/FontFile2") == std::string::npos)
+      return fail("CID subset PDF missing FontFile2");
+    if (sub_pdf.find("+OpenSans") == std::string::npos && sub_pdf.find("+") == std::string::npos)
+      return fail("CID subset PDF missing subset tag prefix");
+  }
+
+  // A subset font with no recorded usage should still serialize.
+  {
+    const std::string font_path = std::string(PADDLEFISH_TEST_FONT);
+    paddlefish::TrueTypeFontPtr ttf(new paddlefish::TrueTypeFont(font_path));
+
+    paddlefish::DocumentPtr doc(new paddlefish::Document());
+    paddlefish::PagePtr p(new paddlefish::Page());
+    unsigned fid = doc->add_truetype_font(ttf, SUBSET);
+    (void)fid;
+    doc->push_back_page(p);
+    std::ostringstream out;
+    doc->to_stream(out);
+    const std::string pdf = out.str();
+
+    if (pdf.find("/FontFile2") == std::string::npos)
+      return fail("unused subset PDF missing FontFile2");
+    if (pdf.find("+OpenSans") == std::string::npos && pdf.find("+") == std::string::npos)
+      return fail("unused subset PDF missing subset tag prefix");
+  }
 
   return 0;
 }

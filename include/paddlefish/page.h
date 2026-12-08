@@ -29,6 +29,9 @@
 #include <ostream>
 #include <vector>
 #include <memory>
+#include <string>
+#include <array>
+#include <unordered_map>
 
 namespace paddlefish {
 
@@ -278,6 +281,14 @@ class Page{
         // We cannot use here a shared pointer, such as DocumentPtr, because
         // that would create cyclic dependences.
         Document *document_ptr;
+
+    public:
+        void mark_font_use(unsigned font_id, const std::string &chars);
+        void mark_font_use(unsigned font_id, const std::vector<std::string> &chars);
+        const std::unordered_map<unsigned, std::array<bool,256>>& get_font_uses() const { return font_uses; }
+
+    private:
+        std::unordered_map<unsigned, std::array<bool,256>> font_uses;
 };
 
 template <class T>
@@ -291,6 +302,7 @@ void Page::add_text(unsigned font_id,
   new_ts->font_id = font_id;
   new_ts->font_size = size;
   set_text_state(new_ts);
+  mark_font_use(font_id, chars);
   page_objects.push_back(TextPtr(new Text(pos_x, pos_y, chars, map)));
   has_text = true;
   return;
@@ -299,6 +311,8 @@ void Page::add_text(unsigned font_id,
 template <class T>
 void Page::add_text(unsigned pos_x, unsigned pos_y, const T &chars, bool map)
 {
+  if (text_state)
+    mark_font_use(text_state->font_id, chars);
   page_objects.push_back(TextPtr(new Text(pos_x, pos_y, chars, map)));
   has_text = true;
   return;
@@ -307,6 +321,8 @@ void Page::add_text(unsigned pos_x, unsigned pos_y, const T &chars, bool map)
 template <class T>
 void Page::add_text(double *matrix23, const T &chars, bool map)
 {
+  if (text_state)
+    mark_font_use(text_state->font_id, chars);
   page_objects.push_back(TextPtr(new Text(matrix23, chars, map)));
   has_text = true;
   return;
