@@ -10,7 +10,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <unistd.h>
+#include <filesystem>
+#include <random>
 
 namespace {
 
@@ -27,13 +28,12 @@ bool contains(const std::string &haystack, const std::string &needle)
 
 std::string make_temp_path(const std::string &suffix)
 {
-  std::string templ = "/tmp/opencode/paddlefish-docint-XXXXXX";
-  int fd = ::mkstemp(&templ[0]);
-  if (fd == -1)
-    return std::string();
-  ::close(fd);
-  std::remove(templ.c_str());
-  return templ + suffix;
+  static unsigned counter = 0;
+  const std::filesystem::path candidate =
+      std::filesystem::temp_directory_path() /
+      ("paddlefish-docint-" + std::to_string(std::random_device{}()) + "-" +
+       std::to_string(counter++) + suffix);
+  return candidate.string();
 }
 
 struct TempFile {

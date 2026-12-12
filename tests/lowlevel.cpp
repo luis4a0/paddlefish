@@ -11,7 +11,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <unistd.h>
+#include <filesystem>
+#include <random>
 
 namespace {
 
@@ -20,13 +21,12 @@ bool contains(const std::string &h, const std::string &n){ return h.find(n) != s
 
 std::string make_temp_path(const std::string &suffix)
 {
-  std::string templ = "/tmp/opencode/paddlefish-low-XXXXXX";
-  int fd = ::mkstemp(&templ[0]);
-  if (fd == -1)
-    return std::string();
-  ::close(fd);
-  std::remove(templ.c_str());
-  return templ + suffix;
+  static unsigned counter = 0;
+  const std::filesystem::path candidate =
+      std::filesystem::temp_directory_path() /
+      ("paddlefish-low-" + std::to_string(std::random_device{}()) + "-" +
+       std::to_string(counter++) + suffix);
+  return candidate.string();
 }
 struct TempFile { std::string path; explicit TempFile(const std::string&p):path(p){} ~TempFile(){ if(!path.empty()) std::remove(path.c_str()); } };
 
