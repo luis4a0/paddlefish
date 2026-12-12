@@ -4,7 +4,7 @@ project(paddlefish_examples LANGUAGES CXX)
 set(EXAMPLES basic blank indexed pattern)
 
 if (PADDLEFISH_USE_STB_IMAGE)
-    list(APPEND EXAMPLES jpeg_stb)
+    list(APPEND EXAMPLES jpeg)
 endif (PADDLEFISH_USE_STB_IMAGE)
 
 if (PADDLEFISH_USE_STB_TRUETYPE)

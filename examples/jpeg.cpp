@@ -23,7 +23,7 @@
 int main()
 {
   paddlefish::DocumentPtr d(new paddlefish::Document());
-  d->get_info().title = "JPEG with STB Image";
+  d->get_info().title = "Example of JPEG tools";
   d->get_info().author = "Luis";
 
   paddlefish::PagePtr p(new paddlefish::Page());
@@ -39,14 +39,20 @@ int main()
                     matrix23,
                     COLORSPACE_AUTO);
 
+  // CMYK JPEG: COLORSPACE_AUTO should infer DeviceCMYK.
+  p->add_jpeg_image("../resources/orgonite_cmyk.jpg",
+                    INCHES(.5), INCHES(1.0), INCHES(3), INCHES(3),
+                    COLORSPACE_AUTO);
+
   p->add_text(id_courier, 14, INCHES(.5), INCHES(5.1), "RGB JPEG (size/colorspace inferred)");
   p->add_text(id_courier, 14, INCHES(4.0), INCHES(.7), "Gray JPEG (size/colorspace inferred)");
+  p->add_text(id_courier, 14, INCHES(.5), INCHES(.7), "CMYK JPEG (size/colorspace inferred)");
 
   d->push_back_page(p);
 
   try
   {
-    std::ofstream f("jpeg_stb.pdf", std::ios_base::out | std::ios_base::binary);
+    std::ofstream f("jpeg.pdf", std::ios_base::out | std::ios_base::binary);
     d->to_stream(f);
     f.close();
   }

@@ -81,7 +81,7 @@ int main()
 
   d->push_back_page(p);
 
-  // A new page for grayscale images.
+  // A new page for grayscale and CMYK images.
   paddlefish::PagePtr p2(new paddlefish::Page());
 
   // Add a gray ICC-based color profile specifying white point.
@@ -100,9 +100,17 @@ int main()
                      INCHES(4.5), INCHES(6), INCHES(3), INCHES(3),
                      COLORSPACE_DEVICEGRAY);
 
+  // CMYK JPEG with explicit device colorspace selection.
+  std::string cmyk_img_file = "../resources/orgonite_cmyk.jpg";
+  p2->add_jpeg_image(cmyk_img_file,
+                     1280, 1280,
+                     INCHES(.5), INCHES(1.5), INCHES(3), INCHES(3),
+                     COLORSPACE_DEVICECMYK);
+
   // Write down reference for the images.
   p2->add_text(id_courier, 16, INCHES(.5), INCHES(5.7), "CIE-based gray");
   p2->add_text(id_courier, 16, INCHES(4.5), INCHES(5.7), "default DeviceGray");
+  p2->add_text(id_courier, 16, INCHES(.5), INCHES(1.2), "default DeviceCMYK");
 
   d->push_back_page(p2);
 

@@ -83,6 +83,7 @@ int main()
   {
     const std::string rgb = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/orgonite.jpg";
     const std::string gray = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/orgonite_gray.jpg";
+    const std::string cmyk = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/orgonite_cmyk.jpg";
 
     paddlefish::DocumentPtr doc(new paddlefish::Document());
     paddlefish::PagePtr p(new paddlefish::Page());
@@ -149,6 +150,31 @@ int main()
     doc3c->to_stream(pdf3c);
     if (!contains(pdf3c.str(), "/ColorSpace /DeviceGray"))
       return fail("explicit-size JPEG overload explicit colorspace override missing");
+
+    // CMYK JPEG: manual colorspace selection must work.
+    paddlefish::DocumentPtr doc4(new paddlefish::Document());
+    paddlefish::PagePtr p4(new paddlefish::Page());
+    p4->add_jpeg_image(cmyk, 1280, 1280, 10, 10, 100, 100, COLORSPACE_DEVICECMYK);
+    doc4->push_back_page(p4);
+    std::ostringstream pdf4;
+    doc4->to_stream(pdf4);
+    if (!contains(pdf4.str(), "/ColorSpace /DeviceCMYK"))
+      return fail("manual CMYK JPEG colorspace missing");
+
+    // CMYK JPEG with AUTO: accepted and embedded as JPEG (colorspace inferred by STB).
+    paddlefish::DocumentPtr doc4b(new paddlefish::Document());
+    paddlefish::PagePtr p4b(new paddlefish::Page());
+    p4b->add_jpeg_image(cmyk, 10, 10, 100, 100, COLORSPACE_AUTO);
+    doc4b->push_back_page(p4b);
+    std::ostringstream pdf4b;
+    doc4b->to_stream(pdf4b);
+    const std::string outpdf4b = pdf4b.str();
+    if (!contains(outpdf4b, "/Subtype /Image"))
+      return fail("CMYK AUTO JPEG test missing image object");
+    if (!contains(outpdf4b, "/DCTDecode"))
+      return fail("CMYK AUTO JPEG test missing DCTDecode filter");
+    if (!contains(outpdf4b, "/ColorSpace /Device"))
+      return fail("CMYK AUTO JPEG test missing inferred device colorspace");
 
     // Non-JPEG input must be rejected by JPEG helpers.
     const std::string not_jpeg = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/sRGB.icc";
