@@ -25,6 +25,7 @@
 #include <string>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace paddlefish {
 
@@ -133,7 +134,7 @@ class Image: public PdfObject
         double get_print_height()const { return matrix[3]; }
         unsigned get_colorspace()const { return colorspace; }
         std::string get_colorspace_string()const;
-        unsigned* get_decode()const { return decode; }
+        unsigned* get_decode()const { return decode.empty() ? NULL : const_cast<unsigned*>(decode.data()); }
         Image::Type get_image_type()const { return image_type; }
         PdfObject::Type get_type() const { return PdfObject::Type::IMAGE; }
         bool uses_flate()const { return use_flate; }
@@ -155,7 +156,7 @@ class Image: public PdfObject
         double *matrix;
         std::string filename;
         unsigned colorspace;
-        unsigned *decode;
+        std::vector<unsigned> decode;
         bool use_flate;
         bool use_soft_mask;
 };

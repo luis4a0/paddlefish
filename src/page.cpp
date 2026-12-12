@@ -67,27 +67,70 @@ bool is_jpeg_file(const std::string &filename)
   return f.gcount() == 3 && sig[0] == 0xFF && sig[1] == 0xD8 && sig[2] == 0xFF;
 }
 
-unsigned resolve_jpeg_colorspace(const std::string &filename, unsigned requested_cs)
+bool read_jpeg_info(const std::string &filename, int &width, int &height, int &comp)
 {
-  if (requested_cs != COLORSPACE_AUTO)
-    return requested_cs;
+  std::ifstream f(filename, std::ios::binary);
+  if (!f)
+    return false;
 
-  if (!is_jpeg_file(filename))
-    throw std::runtime_error("File '" + filename + "' is not a JPEG image");
+  unsigned char b[4] = {0, 0, 0, 0};
+  f.read(reinterpret_cast<char*>(b), 2);
+  if (f.gcount() != 2 || b[0] != 0xFF || b[1] != 0xD8)
+    return false;
 
-  int width = 0;
-  int height = 0;
-  int comp = 0;
-  if (!stbi_info(filename.c_str(), &width, &height, &comp))
+  while (f.good())
   {
-    const char *reason = stbi_failure_reason();
-    throw std::runtime_error("Failed to read image info from '" + filename +
-                             "': " + (reason ? reason : "unknown error"));
+    int c = f.get();
+    if (c == EOF)
+      return false;
+    if (static_cast<unsigned char>(c) != 0xFF)
+      continue;
+    int marker = f.get();
+    while (marker == 0xFF)
+      marker = f.get();
+    if (marker == EOF)
+      return false;
+
+    // Standalone markers without a length.
+    if (marker == 0xD8 || marker == 0xD9 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01)
+      continue;
+
+    unsigned char lenbuf[2] = {0, 0};
+    f.read(reinterpret_cast<char*>(lenbuf), 2);
+    if (f.gcount() != 2)
+      return false;
+    const unsigned int len = (static_cast<unsigned int>(lenbuf[0]) << 8) | lenbuf[1];
+    if (len < 2)
+      return false;
+
+    // SOF markers (except DHT/JPG/DAC/SOF0xC4? etc.) carry frame info.
+    const bool is_sof =
+      (marker >= 0xC0 && marker <= 0xC3) ||
+      (marker >= 0xC5 && marker <= 0xC7) ||
+      (marker >= 0xC9 && marker <= 0xCB) ||
+      (marker >= 0xCD && marker <= 0xCF);
+    if (is_sof)
+    {
+      if (len < 8)
+        return false;
+      unsigned char sof[6] = {0, 0, 0, 0, 0, 0};
+      f.read(reinterpret_cast<char*>(sof), 6);
+      if (f.gcount() != 6)
+        return false;
+      height = (static_cast<int>(sof[1]) << 8) | sof[2];
+      width = (static_cast<int>(sof[3]) << 8) | sof[4];
+      comp = sof[5];
+      return width > 0 && height > 0 && comp > 0;
+    }
+
+    f.seekg(static_cast<std::streamoff>(len - 2), std::ios::cur);
   }
 
-  if (width <= 0 || height <= 0)
-    throw std::runtime_error("Invalid image size in '" + filename + "'");
+  return false;
+}
 
+unsigned colorspace_from_jpeg_components(const std::string &filename, int comp)
+{
   switch (comp)
   {
     case 1:
@@ -102,6 +145,23 @@ unsigned resolve_jpeg_colorspace(const std::string &filename, unsigned requested
   }
 }
 
+unsigned resolve_jpeg_colorspace(const std::string &filename, unsigned requested_cs)
+{
+  if (requested_cs != COLORSPACE_AUTO)
+    return requested_cs;
+
+  if (!is_jpeg_file(filename))
+    throw std::runtime_error("File '" + filename + "' is not a JPEG image");
+
+  int width = 0;
+  int height = 0;
+  int comp = 0;
+  if (!read_jpeg_info(filename, width, height, comp))
+    throw std::runtime_error("Failed to read JPEG metadata from '" + filename + "'");
+
+  return colorspace_from_jpeg_components(filename, comp);
+}
+
 unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_cs,
                                int &width, int &height)
 {
@@ -109,31 +169,13 @@ unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_c
     throw std::runtime_error("File '" + filename + "' is not a JPEG image");
 
   int comp = 0;
-  if (!stbi_info(filename.c_str(), &width, &height, &comp))
-  {
-    const char *reason = stbi_failure_reason();
-    throw std::runtime_error("Failed to read image info from '" + filename +
-                             "': " + (reason ? reason : "unknown error"));
-  }
-
-  if (width <= 0 || height <= 0)
-    throw std::runtime_error("Invalid image size in '" + filename + "'");
+  if (!read_jpeg_info(filename, width, height, comp))
+    throw std::runtime_error("Failed to read JPEG metadata from '" + filename + "'");
 
   if (requested_cs != COLORSPACE_AUTO)
     return requested_cs;
 
-  switch (comp)
-  {
-    case 1:
-      return COLORSPACE_DEVICEGRAY;
-    case 3:
-      return COLORSPACE_DEVICERGB;
-    case 4:
-      return COLORSPACE_DEVICECMYK;
-    default:
-      throw std::runtime_error("Unsupported JPEG component count in '" +
-                               filename + "'");
-  }
+  return colorspace_from_jpeg_components(filename, comp);
 }
 
 } // namespace
