@@ -31,22 +31,21 @@ int main()
 
   // STB Image reads intrinsic JPEG dimensions and infers the colorspace.
   p->add_jpeg_image("../resources/orgonite.jpg",
-                    INCHES(.5), INCHES(5.5), INCHES(3), INCHES(3),
+                    INCHES(.5), INCHES(4.5), INCHES(2.2), INCHES(2.2),
                     COLORSPACE_AUTO);
 
-  double matrix23[6] = {INCHES(3), 0.0, 0.0, INCHES(3), INCHES(4.0), INCHES(1.0)};
   p->add_jpeg_image("../resources/orgonite_gray.jpg",
-                    matrix23,
+                    INCHES(3.0), INCHES(4.5), INCHES(2.2), INCHES(2.2),
                     COLORSPACE_AUTO);
 
   // CMYK JPEG: COLORSPACE_AUTO should infer DeviceCMYK.
   p->add_jpeg_image("../resources/orgonite_cmyk.jpg",
-                    INCHES(.5), INCHES(1.0), INCHES(3), INCHES(3),
+                    INCHES(5.5), INCHES(4.5), INCHES(2.2), INCHES(2.2),
                     COLORSPACE_AUTO);
 
-  p->add_text(id_courier, 14, INCHES(.5), INCHES(5.1), "RGB JPEG (size/colorspace inferred)");
-  p->add_text(id_courier, 14, INCHES(4.0), INCHES(.7), "Gray JPEG (size/colorspace inferred)");
-  p->add_text(id_courier, 14, INCHES(.5), INCHES(.7), "CMYK JPEG (size/colorspace inferred)");
+  p->add_text(id_courier, 10, INCHES(.5), INCHES(4.2), "RGB (inferred)");
+  p->add_text(id_courier, 10, INCHES(3.0), INCHES(4.2), "Gray (inferred)");
+  p->add_text(id_courier, 10, INCHES(5.5), INCHES(4.2), "CMYK (inferred)");
 
   d->push_back_page(p);
 
