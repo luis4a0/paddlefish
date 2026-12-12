@@ -118,8 +118,8 @@ jobs:
 
       - name: Build
         shell: bash
-        run: cmake --build build --parallel
+        run: cmake --build build --config Release --parallel
 
       - name: Test
         shell: bash
-        run: ctest --test-dir build --output-on-failure -j 4
+        run: ctest --test-dir build -C Release --output-on-failure -j 4
