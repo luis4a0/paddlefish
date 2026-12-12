@@ -54,46 +54,6 @@ Page::Page()
   document_ptr = nullptr;
 }
 
-void Page::add_jpeg_image(const std::string &filename,
-                          unsigned jpeg_width,
-                          unsigned jpeg_height,
-                          double x_pos,
-                          double y_pos,
-                          double width,
-                          double height,
-                          unsigned cs)
-{
-  page_objects.push_back(ImagePtr(new Image(jpeg_width,
-                                            jpeg_height,
-                                            x_pos,
-                                            y_pos,
-                                            width,
-                                            height,
-                                            filename,
-                                            cs)));
-
-  ++images_count;
-
-  return;
-}
-
-void Page::add_jpeg_image(const std::string &filename,
-                          unsigned jpeg_width,
-                          unsigned jpeg_height,
-                          double *matrix23,
-                          unsigned cs)
-{
-  page_objects.push_back(ImagePtr(new Image(jpeg_width,
-                                            jpeg_height,
-                                            matrix23,
-                                            filename,
-                                            cs)));
-
-  ++images_count;
-
-  return;
-}
-
 #ifdef PADDLEFISH_USE_STB_IMAGE
 namespace {
 
@@ -105,6 +65,41 @@ bool is_jpeg_file(const std::string &filename)
   unsigned char sig[3] = {0, 0, 0};
   f.read(reinterpret_cast<char*>(sig), 3);
   return f.gcount() == 3 && sig[0] == 0xFF && sig[1] == 0xD8 && sig[2] == 0xFF;
+}
+
+unsigned resolve_jpeg_colorspace(const std::string &filename, unsigned requested_cs)
+{
+  if (requested_cs != COLORSPACE_AUTO)
+    return requested_cs;
+
+  if (!is_jpeg_file(filename))
+    throw std::runtime_error("File '" + filename + "' is not a JPEG image");
+
+  int width = 0;
+  int height = 0;
+  int comp = 0;
+  if (!stbi_info(filename.c_str(), &width, &height, &comp))
+  {
+    const char *reason = stbi_failure_reason();
+    throw std::runtime_error("Failed to read image info from '" + filename +
+                             "': " + (reason ? reason : "unknown error"));
+  }
+
+  if (width <= 0 || height <= 0)
+    throw std::runtime_error("Invalid image size in '" + filename + "'");
+
+  switch (comp)
+  {
+    case 1:
+      return COLORSPACE_DEVICEGRAY;
+    case 3:
+      return COLORSPACE_DEVICERGB;
+    case 4:
+      return COLORSPACE_DEVICECMYK;
+    default:
+      throw std::runtime_error("Unsupported JPEG component count in '" +
+                               filename + "'");
+  }
 }
 
 unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_cs,
@@ -142,7 +137,55 @@ unsigned infer_jpeg_colorspace(const std::string &filename, unsigned requested_c
 }
 
 } // namespace
+#endif
 
+void Page::add_jpeg_image(const std::string &filename,
+                          unsigned jpeg_width,
+                          unsigned jpeg_height,
+                          double x_pos,
+                          double y_pos,
+                          double width,
+                          double height,
+                          unsigned cs)
+{
+#ifdef PADDLEFISH_USE_STB_IMAGE
+  cs = resolve_jpeg_colorspace(filename, cs);
+#endif
+  page_objects.push_back(ImagePtr(new Image(jpeg_width,
+                                            jpeg_height,
+                                            x_pos,
+                                            y_pos,
+                                            width,
+                                            height,
+                                            filename,
+                                            cs)));
+
+  ++images_count;
+
+  return;
+}
+
+void Page::add_jpeg_image(const std::string &filename,
+                          unsigned jpeg_width,
+                          unsigned jpeg_height,
+                          double *matrix23,
+                          unsigned cs)
+{
+#ifdef PADDLEFISH_USE_STB_IMAGE
+  cs = resolve_jpeg_colorspace(filename, cs);
+#endif
+  page_objects.push_back(ImagePtr(new Image(jpeg_width,
+                                            jpeg_height,
+                                            matrix23,
+                                            filename,
+                                            cs)));
+
+  ++images_count;
+
+  return;
+}
+
+#ifdef PADDLEFISH_USE_STB_IMAGE
 void Page::add_jpeg_image(const std::string &filename,
                           double x_pos,
                           double y_pos,

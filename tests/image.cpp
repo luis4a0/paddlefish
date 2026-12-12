@@ -90,7 +90,8 @@ int main()
     // Existing explicit-size JPEG API should still work.
     p->add_jpeg_image(rgb, 1280, 1280, 10, 10, 100, 100, COLORSPACE_DEVICERGB);
 
-    // New STB-backed JPEG APIs: infer intrinsic size and (for AUTO) colorspace.
+    // New JPEG APIs (when PADDLEFISH_USE_STB_IMAGE is enabled): infer
+    // intrinsic size and (for AUTO) colorspace.
     p->add_jpeg_image(rgb, 120, 10, 100, 100, COLORSPACE_AUTO);
     double matrix23[6] = {100.0, 0.0, 0.0, 100.0, 230.0, 10.0};
     p->add_jpeg_image(gray, matrix23, COLORSPACE_AUTO);
@@ -100,13 +101,13 @@ int main()
     doc->to_stream(pdf);
     const std::string outpdf = pdf.str();
     if (!contains(outpdf, "/Subtype /Image"))
-      return fail("STB JPEG test missing image object");
+      return fail("JPEG auto test missing image object");
     if (!contains(outpdf, "/DCTDecode"))
-      return fail("STB JPEG test missing DCTDecode filter");
+      return fail("JPEG auto test missing DCTDecode filter");
     if (!contains(outpdf, "/ColorSpace /DeviceRGB"))
-      return fail("STB JPEG test missing inferred RGB colorspace");
+      return fail("JPEG auto test missing inferred RGB colorspace");
     if (!contains(outpdf, "/ColorSpace /DeviceGray"))
-      return fail("STB JPEG test missing inferred gray colorspace");
+      return fail("JPEG auto test missing inferred gray colorspace");
 
     // Explicit colorspace override must still be honored.
     paddlefish::DocumentPtr doc2(new paddlefish::Document());
@@ -116,7 +117,38 @@ int main()
     std::ostringstream pdf2;
     doc2->to_stream(pdf2);
     if (!contains(pdf2.str(), "/ColorSpace /DeviceGray"))
-      return fail("STB JPEG explicit colorspace override missing");
+      return fail("JPEG auto explicit colorspace override missing");
+
+    // COLORSPACE_AUTO also works with explicit-size JPEG overloads.
+    paddlefish::DocumentPtr doc3(new paddlefish::Document());
+    paddlefish::PagePtr p3(new paddlefish::Page());
+    p3->add_jpeg_image(gray, 1280, 1280, 10, 10, 100, 100, COLORSPACE_AUTO);
+    doc3->push_back_page(p3);
+    std::ostringstream pdf3;
+    doc3->to_stream(pdf3);
+    if (!contains(pdf3.str(), "/ColorSpace /DeviceGray"))
+      return fail("explicit-size JPEG overload did not infer AUTO colorspace");
+
+    // Explicit-size JPEG overload with matrix and AUTO colorspace.
+    paddlefish::DocumentPtr doc3b(new paddlefish::Document());
+    paddlefish::PagePtr p3b(new paddlefish::Page());
+    double matrixRgb[6] = {100.0, 0.0, 0.0, 100.0, 10.0, 10.0};
+    p3b->add_jpeg_image(rgb, 1280, 1280, matrixRgb, COLORSPACE_AUTO);
+    doc3b->push_back_page(p3b);
+    std::ostringstream pdf3b;
+    doc3b->to_stream(pdf3b);
+    if (!contains(pdf3b.str(), "/ColorSpace /DeviceRGB"))
+      return fail("explicit-size JPEG matrix overload did not infer AUTO colorspace");
+
+    // Explicit-size overload with explicit colorspace keeps override.
+    paddlefish::DocumentPtr doc3c(new paddlefish::Document());
+    paddlefish::PagePtr p3c(new paddlefish::Page());
+    p3c->add_jpeg_image(rgb, 1280, 1280, 10, 10, 100, 100, COLORSPACE_DEVICEGRAY);
+    doc3c->push_back_page(p3c);
+    std::ostringstream pdf3c;
+    doc3c->to_stream(pdf3c);
+    if (!contains(pdf3c.str(), "/ColorSpace /DeviceGray"))
+      return fail("explicit-size JPEG overload explicit colorspace override missing");
 
     // Non-JPEG input must be rejected by JPEG helpers.
     const std::string not_jpeg = std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/sRGB.icc";
