@@ -168,6 +168,19 @@ int main()
     rejected = false;
     try
     {
+      paddlefish::Page p3d;
+      p3d.add_jpeg_image(not_jpeg, 1280, 1280, 10, 10, 100, 100, COLORSPACE_AUTO);
+    }
+    catch (const std::runtime_error &)
+    {
+      rejected = true;
+    }
+    if (!rejected)
+      return fail("non-JPEG file should be rejected by explicit-size add_jpeg_image");
+
+    rejected = false;
+    try
+    {
       paddlefish::Page p4;
       p4.add_jpeg_image(std::string(PADDLEFISH_TEST_RESOURCES_DIR) + "/no-such-file.jpg",
                         10, 10, 100, 100, COLORSPACE_AUTO);

@@ -51,9 +51,18 @@ The JPEG file contents are copied straight into the output PDF.
 When `PADDLEFISH_USE_STB_IMAGE` is enabled (ON by default), Paddlefish uses
 the vendored [STB Image library](https://github.com/nothings/stb) to read
 JPEG intrinsic pixel size and to infer JPEG colorspace when `COLORSPACE_AUTO`
-is requested. This keeps the library self-contained and lightweight. The
-existing JPEG functions that take explicit pixel dimensions remain available,
-including for builds without STB Image.
+is requested. `COLORSPACE_AUTO` maps JPEG components to device colorspaces
+(1 -> `DeviceGray`, 3 -> `DeviceRGB`, 4 -> `DeviceCMYK`). It is available
+for both the auto-sized JPEG overloads and the existing explicit-size JPEG
+overloads. This keeps the library self-contained and lightweight.
+
+The existing JPEG functions that take explicit pixel dimensions remain
+available, including for builds without STB Image. The JPEG helpers reject
+non-JPEG files.
+
+STB Image does not expose ICC profiles embedded in JPEG files (APP2 markers).
+To use an embedded or external ICC profile, add it with
+`add_icc_color_profile()` and pass that colorspace id explicitly.
 
 For examples of using external image libraries such as libjpeg or libpng to
 decode image data before passing pixels to Paddlefish, see the
