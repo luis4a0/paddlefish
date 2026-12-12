@@ -22,6 +22,75 @@
 
 #include <cstring>
 #include <fstream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+
+bool jpeg_has_adobe_marker_impl(const std::string &filename)
+{
+  std::ifstream f(filename, std::ios::binary);
+  if (!f)
+    return false;
+
+  unsigned char soi[2] = {0, 0};
+  f.read(reinterpret_cast<char*>(soi), 2);
+  if (f.gcount() != 2 || soi[0] != 0xFF || soi[1] != 0xD8)
+    return false;
+
+  while (f.good())
+  {
+    int c = f.get();
+    if (c == EOF)
+      return false;
+    if (static_cast<unsigned char>(c) != 0xFF)
+      continue;
+    int marker = f.get();
+    while (marker == 0xFF)
+      marker = f.get();
+    if (marker == EOF)
+      return false;
+
+    if (marker == 0xD8 || marker == 0xD9 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01)
+      continue;
+
+    unsigned char lenbuf[2] = {0, 0};
+    f.read(reinterpret_cast<char*>(lenbuf), 2);
+    if (f.gcount() != 2)
+      return false;
+    const unsigned int len = (static_cast<unsigned int>(lenbuf[0]) << 8) | lenbuf[1];
+    if (len < 2)
+      return false;
+
+    if (marker == 0xEE && len >= 7)
+    {
+      char id[5] = {0, 0, 0, 0, 0};
+      f.read(id, 5);
+      if (f.gcount() == 5 && std::string(id, 5) == "Adobe")
+        return true;
+      f.seekg(static_cast<std::streamoff>(len - 2 - 5), std::ios::cur);
+      continue;
+    }
+
+    f.seekg(static_cast<std::streamoff>(len - 2), std::ios::cur);
+  }
+
+  return false;
+}
+
+std::vector<unsigned> jpeg_decode_impl(const std::string &filename, unsigned cs)
+{
+  if (cs != COLORSPACE_DEVICECMYK)
+    return std::vector<unsigned>();
+
+  // Adobe CMYK JPEGs commonly use inverted CMYK representation.
+  if (jpeg_has_adobe_marker_impl(filename))
+    return std::vector<unsigned>{1, 0, 1, 0, 1, 0, 1, 0};
+
+  return std::vector<unsigned>();
+}
+
+} // namespace
 
 namespace paddlefish {
 
@@ -37,10 +106,11 @@ Image::Image(unsigned x_size,
     bytes(NULL),
     bytes_size(0),
     bpc(8),
+    channels(3),
     image_type(Image::Type::JPEG),
     filename(file),
     colorspace(cs),
-    decode(NULL)
+    decode(jpeg_decode_impl(file, cs))
 {
 #ifdef PADDLEFISH_USE_ZLIB
   use_flate = flate;
@@ -52,6 +122,12 @@ Image::Image(unsigned x_size,
 
   image_size[0] = x_size;
   image_size[1] = y_size;
+  if (cs == COLORSPACE_DEVICEGRAY)
+    channels = 1;
+  else if (cs == COLORSPACE_DEVICECMYK)
+    channels = 4;
+  else
+    channels = 3;
   stride = (unsigned)ceil((double)(image_size[0] * channels*bpc) / 8.0);
   raw_size = stride * y_size;
 
@@ -72,10 +148,11 @@ Image::Image(unsigned x_size,
     bytes(NULL),
     bytes_size(0),
     bpc(8),
+    channels(3),
     image_type(Image::Type::JPEG),
     filename(file),
     colorspace(cs),
-    decode(NULL)
+    decode(jpeg_decode_impl(file, cs))
 {
 #ifdef PADDLEFISH_USE_ZLIB
   use_flate = flate;
@@ -87,6 +164,12 @@ Image::Image(unsigned x_size,
 
   image_size[0] = x_size;
   image_size[1] = y_size;
+  if (cs == COLORSPACE_DEVICEGRAY)
+    channels = 1;
+  else if (cs == COLORSPACE_DEVICECMYK)
+    channels = 4;
+  else
+    channels = 3;
   stride = (unsigned)ceil((double)(image_size[0] * channels*bpc) / 8.0);
   raw_size = stride * y_size;
 
@@ -112,7 +195,7 @@ Image::Image(const unsigned char *raw_bytes,
   image_type(Image::Type::RAW),
   filename(""),
   colorspace(cs),
-  decode(NULL),
+  decode(),
   use_soft_mask(uses_soft_mask)
 {
 #ifdef PADDLEFISH_USE_ZLIB
@@ -149,7 +232,7 @@ Image::Image(const unsigned char *raw_bytes,
   image_type(Image::Type::RAW),
   filename(""),
   colorspace(cs),
-  decode(NULL),
+  decode(),
   use_soft_mask(uses_soft_mask)
 {
 #ifdef PADDLEFISH_USE_ZLIB
@@ -181,9 +264,14 @@ channels(1),
 image_type(Image::Type::IMAGE_MASK),
 filename(""),
 colorspace(0), // The colorspace is unused in this kind of image.
-decode(decode_array),
+decode(),
 use_soft_mask(false)
 {
+  if (decode_array)
+  {
+    decode.push_back(decode_array[0]);
+    decode.push_back(decode_array[1]);
+  }
 #ifdef PADDLEFISH_USE_ZLIB
   use_flate = flate;
 #else
@@ -219,12 +307,15 @@ unsigned Image::write_image(std::ostream &o, unsigned obj_number)const
     "\n   /BitsPerComponent " << get_bits_per_component();
   if(image_type == Image::Type::IMAGE_MASK)
   {
-    o << "\n   /ImageMask true"
-      "\n   /Decode [ " << util::vector_to_string(decode, 2) << " ]";
+    o << "\n   /ImageMask true";
+    if (!decode.empty())
+      o << "\n   /Decode [ " << util::vector_to_string(&decode[0], decode.size()) << " ]";
   }
   else
   {
     o << "\n   /ColorSpace " << get_colorspace_string();
+    if (!decode.empty())
+      o << "\n   /Decode [ " << util::vector_to_string(&decode[0], decode.size()) << " ]";
   }
   // If the image has soft mask, then the soft mask is the next object, after
   // the stream specifying the length.
@@ -361,6 +452,9 @@ std::string Image::get_colorspace_string()const
     break;
   case COLORSPACE_DEVICEGRAY:
     return "/DeviceGray";
+    break;
+  case COLORSPACE_DEVICECMYK:
+    return "/DeviceCMYK";
     break;
   default:
     return util::to_str(colorspace) + " 0 R";

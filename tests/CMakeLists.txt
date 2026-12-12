@@ -52,6 +52,10 @@ add_test(NAME document COMMAND document)
 
 add_executable(image image.cpp)
 target_link_libraries(image paddlefish)
+target_compile_definitions(image PRIVATE PADDLEFISH_TEST_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+if(PADDLEFISH_USE_STB_IMAGE)
+    target_compile_definitions(image PRIVATE PADDLEFISH_USE_STB_IMAGE)
+endif()
 add_test(NAME image COMMAND image)
 
 add_executable(document_integration document_integration.cpp)

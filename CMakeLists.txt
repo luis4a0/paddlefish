@@ -19,7 +19,7 @@ cmake_minimum_required(VERSION 3.9)
 
 project(paddlefish
         DESCRIPTION "PDF creation library"
-        VERSION 0.9.11
+        VERSION 0.9.12
         LANGUAGES CXX)
 
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)
@@ -27,6 +27,7 @@ option(PADDLEFISH_BUILD_EXAMPLES "Build examples" OFF)
 option(PADDLEFISH_BUILD_TESTS "Build tests" OFF)
 option(PADDLEFISH_USE_ZLIB "Use zlib" ON)
 option(PADDLEFISH_USE_STB_TRUETYPE "Use STB TrueType library" ON)
+option(PADDLEFISH_USE_STB_IMAGE "Use STB Image library" ON)
 
 if(BUILD_SHARED_LIBS)
     set(PADDLEFISH_LIB_TYPE "SHARED")
