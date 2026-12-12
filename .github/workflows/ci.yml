@@ -93,7 +93,7 @@ jobs:
 
       - name: Install CMake 4.x (macOS)
         if: runner.os == 'macOS'
-        run: python3 -m pip install cmake
+        run: python3 -m pip install --break-system-packages cmake
 
       - name: Install CMake 4.x (Windows)
         if: runner.os == 'Windows'
