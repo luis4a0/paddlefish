@@ -99,3 +99,14 @@ if(PADDLEFISH_USE_STB_TRUETYPE)
     add_paddlefish_test(font_name)
     add_paddlefish_test(truetype)
 endif(PADDLEFISH_USE_STB_TRUETYPE)
+
+# The library defines PADDLEFISH_USE_ZLIB privately, but several tests guard
+# their compression checks with that macro; propagate it to those targets so
+# zlib-enabled builds actually exercise them.
+if(PADDLEFISH_USE_ZLIB)
+    foreach(paddlefish_test IN ITEMS flate image_stream lowlevel error_paths truetype)
+        if(TARGET ${paddlefish_test})
+            target_compile_definitions(${paddlefish_test} PRIVATE PADDLEFISH_USE_ZLIB)
+        endif()
+    endforeach()
+endif()

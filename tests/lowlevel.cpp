@@ -7,6 +7,7 @@
 #endif
 
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -128,6 +129,19 @@ int main()
   if (n == 0 || n > sizeof(dst)) return fail("deflate_buffer_to_buffer bad size");
   const std::string z3(dst, dst + n);
   if (paddlefish::flate::inflate_string(z3, 10) != std::string(buf)) return fail("buffer_to_buffer roundtrip failed");
+
+  bool undersized_threw = false;
+  try
+  {
+    char small_dst[1];
+    (void)paddlefish::flate::deflate_buffer_to_buffer(
+        buf, (unsigned)sizeof(buf)-1, small_dst, sizeof(small_dst));
+  }
+  catch (const std::exception &)
+  {
+    undersized_threw = true;
+  }
+  if (!undersized_threw) return fail("deflate_buffer_to_buffer should throw for undersized destination");
 
   // invalid inflate input should not crash; result is undefined but call should be safe-ish.
   // inflate_string currently returns what it could decode (may be empty).
