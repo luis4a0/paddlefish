@@ -104,9 +104,12 @@ endif(PADDLEFISH_USE_STB_TRUETYPE)
 # their compression checks with that macro; propagate it to those targets so
 # zlib-enabled builds actually exercise them.
 if(PADDLEFISH_USE_ZLIB)
+    find_package(ZLIB REQUIRED)
     foreach(paddlefish_test IN ITEMS flate image_stream lowlevel error_paths truetype)
         if(TARGET ${paddlefish_test})
             target_compile_definitions(${paddlefish_test} PRIVATE PADDLEFISH_USE_ZLIB)
+            target_include_directories(${paddlefish_test} PRIVATE ${ZLIB_INCLUDE_DIRS})
+            target_link_libraries(${paddlefish_test} ZLIB::ZLIB)
         endif()
     endforeach()
 endif()
