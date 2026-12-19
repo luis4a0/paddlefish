@@ -123,3 +123,30 @@ jobs:
       - name: Test
         shell: bash
         run: ctest --test-dir build -C Release --output-on-failure -j 4
+
+  freebsd:
+    name: freebsd-clang-stb
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build and test in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y cmake zlib
+          run: |
+            cmake -S . -B build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON \
+              -DPADDLEFISH_BUILD_TESTS=ON \
+              -DPADDLEFISH_BUILD_EXAMPLES=ON \
+              -DPADDLEFISH_USE_STB_IMAGE=ON \
+              -DPADDLEFISH_USE_STB_TRUETYPE=ON \
+              -DPADDLEFISH_USE_ZLIB=ON
+            cmake --build build --parallel $(sysctl -n hw.ncpu)
+            ctest --test-dir build --output-on-failure -j 4
