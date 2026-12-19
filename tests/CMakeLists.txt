@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.9)
+cmake_minimum_required(VERSION 3.22)
 project(paddlefish_tests LANGUAGES CXX)
 
 set(PADDLEFISH_TEST_FONT
@@ -99,3 +99,17 @@ if(PADDLEFISH_USE_STB_TRUETYPE)
     add_paddlefish_test(font_name)
     add_paddlefish_test(truetype)
 endif(PADDLEFISH_USE_STB_TRUETYPE)
+
+# The library defines PADDLEFISH_USE_ZLIB privately, but several tests guard
+# their compression checks with that macro; propagate it to those targets so
+# zlib-enabled builds actually exercise them.
+if(PADDLEFISH_USE_ZLIB)
+    find_package(ZLIB REQUIRED)
+    foreach(paddlefish_test IN ITEMS flate image_stream lowlevel error_paths truetype)
+        if(TARGET ${paddlefish_test})
+            target_compile_definitions(${paddlefish_test} PRIVATE PADDLEFISH_USE_ZLIB)
+            target_include_directories(${paddlefish_test} PRIVATE ${ZLIB_INCLUDE_DIRS})
+            target_link_libraries(${paddlefish_test} ZLIB::ZLIB)
+        endif()
+    endforeach()
+endif()

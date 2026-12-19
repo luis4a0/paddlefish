@@ -214,13 +214,18 @@ unsigned deflate_buffer_to_buffer(const char *src,
                                   char *dst,
                                   unsigned dst_length)
 {
-  compress2(reinterpret_cast<Bytef*>(dst),
-            (uLongf*)&dst_length,
-            reinterpret_cast<const Bytef*>(src),
-            src_length,
-            Z_BEST_COMPRESSION);
+  uLongf dest_length = dst_length;
+  int ret = compress2(reinterpret_cast<Bytef*>(dst),
+                      &dest_length,
+                      reinterpret_cast<const Bytef*>(src),
+                      src_length,
+                      Z_BEST_COMPRESSION);
+  if (ret != Z_OK)
+  {
+    throw std::runtime_error("error deflating buffer");
+  }
 
-  return dst_length;
+  return (unsigned)dest_length;
 }
 
 #undef CHUNK
