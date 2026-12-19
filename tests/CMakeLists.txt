@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.0)
+cmake_minimum_required(VERSION 3.22)
 project(paddlefish_tests LANGUAGES CXX)
 
 set(PADDLEFISH_TEST_FONT
