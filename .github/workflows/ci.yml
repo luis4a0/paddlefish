@@ -137,8 +137,11 @@ jobs:
       - name: Build and test in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
+          release: '15.2'
           usesh: true
-          prepare: pkg install -y cmake zlib
+          # zlib is part of the FreeBSD base system (headers in /usr/include),
+          # there is no pkg for it; only cmake needs to be installed.
+          prepare: pkg install -y cmake
           run: |
             cmake -S . -B build \
               -DCMAKE_BUILD_TYPE=Release \
