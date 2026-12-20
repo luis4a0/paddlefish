@@ -45,11 +45,20 @@ if(NOT _result EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" --build "${_test_root}/build" --parallel
+  COMMAND "${CMAKE_COMMAND}" --build "${_test_root}/build"
+      --config "${CMAKE_BUILD_TYPE}" --parallel 2
   RESULT_VARIABLE _result)
 if(NOT _result EQUAL 0)
   message(FATAL_ERROR "consumer build failed: ${_result}")
 endif()
+
+set(_consumer_exe "${_test_root}/build/consumer${PADDLEFISH_EXE_SUFFIX}")
+if(PADDLEFISH_MULTI_CONFIG)
+  # Multi-config generators put the executable in a config subdirectory.
+  set(_consumer_exe
+      "${_test_root}/build/${CMAKE_BUILD_TYPE}/consumer${PADDLEFISH_EXE_SUFFIX}")
+endif()
+get_filename_component(_consumer_dir "${_consumer_exe}" DIRECTORY)
 
 set(_runtime_env)
 if(WIN32)
@@ -58,7 +67,7 @@ if(WIN32)
   foreach(_dll IN LISTS _dlls)
     execute_process(
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-          "${_dll}" "${_test_root}/build")
+          "${_dll}" "${_consumer_dir}")
   endforeach()
 elseif(APPLE)
   list(APPEND _runtime_env "DYLD_LIBRARY_PATH=${_test_root}/prefix/lib")
@@ -68,7 +77,7 @@ else()
 endif()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -E env ${_runtime_env} "${_test_root}/build/consumer"
+  COMMAND "${CMAKE_COMMAND}" -E env ${_runtime_env} "${_consumer_exe}"
   RESULT_VARIABLE _result)
 if(NOT _result EQUAL 0)
   message(FATAL_ERROR "consumer run failed: ${_result}")
