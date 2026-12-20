@@ -113,3 +113,11 @@ if(PADDLEFISH_USE_ZLIB)
         endif()
     endforeach()
 endif()
+
+# Smoke-test the generated install tree from a separate consumer project.
+add_test(NAME install_tree_consumer
+    COMMAND ${CMAKE_COMMAND}
+        -DPADDLEFISH_BINARY_DIR=${CMAKE_BINARY_DIR}
+        -DCMAKE_BUILD_TYPE=$<CONFIG>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/install_tree_consumer.cmake)
+

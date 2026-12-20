@@ -18,9 +18,38 @@ written on the page, that is, only when the final document is produced.
 
 ## Quick start
 
-The library can be configured, built and installed with CMake. The examples
-provided in the `examples/` folder can be inspiring to understand how the
-library works.
+Clone recursively (the STB headers and the Open Sans test font are submodules):
+
+```sh
+git clone --recursive https://github.com/luis4a0/paddlefish.git
+cmake -S paddlefish -B build -DCMAKE_BUILD_TYPE=Release -DPADDLEFISH_BUILD_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix /path/to/prefix
+```
+
+Consumers can use the installed CMake package:
+
+```cmake
+find_package(paddlefish CONFIG REQUIRED)
+target_link_libraries(myapp PRIVATE paddlefish::paddlefish)
+```
+
+or pkg-config:
+
+```sh
+pkg-config --cflags --libs paddlefish
+```
+
+The examples provided in the `examples/` folder can be inspiring to understand
+how the library works.
+
+## License
+
+Paddlefish is licensed under the GNU General Public License v3.0 or later
+(see [LICENSE](LICENSE)). Bundled third-party components are described in
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES): STB (MIT/public-domain) and the
+Open Sans test font (SIL Open Font License 1.1).
 
 ## Output file structure
 
