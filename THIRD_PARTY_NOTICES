@@ -1,0 +1,26 @@
+Third-party notices
+===================
+
+This file lists third-party software bundled in the Paddlefish source tree.
+Paddlefish itself is licensed under the GNU General Public License v3.0 or
+later (see LICENSE).
+
+STB libraries (stb_image.h, stb_truetype.h)
+-------------------------------------------
+Location: 3rd-party/stb/
+Upstream: https://github.com/nothings/stb
+Copyright: (c) 2017 Sean Barrett
+
+The vendored STB headers are provided under a dual license; Paddlefish
+distributes them under the MIT license (Alternative A in
+3rd-party/stb/LICENSE). The full license text is reproduced in
+3rd-party/stb/LICENSE.
+
+Open Sans font (test/example data)
+----------------------------------
+Location: 3rd-party/opensans/
+Upstream: https://github.com/googlefonts/opensans
+Copyright: 2020 The Open Sans Project Authors
+
+The Open Sans font files are licensed under the SIL Open Font License,
+Version 1.1. The full license text is reproduced in 3rd-party/opensans/OFL.txt.

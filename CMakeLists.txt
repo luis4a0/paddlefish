@@ -63,7 +63,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-include_directories(include ${CMAKE_SOURCE_DIR}/include)
+include(GNUInstallDirs)
 
 add_subdirectory(src)
 
@@ -76,7 +76,47 @@ if(PADDLEFISH_BUILD_TESTS)
     add_subdirectory(tests)
 endif(PADDLEFISH_BUILD_TESTS)
 
-include(GNUInstallDirs)
-install(DIRECTORY include DESTINATION .)
-install(TARGETS paddlefish LIBRARY)
-install(DIRECTORY resources DESTINATION share/paddlefish)
+install(TARGETS paddlefish
+    EXPORT paddlefishTargets
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY resources/ DESTINATION ${CMAKE_INSTALL_DATADIR}/paddlefish/resources)
+
+include(CMakePackageConfigHelpers)
+
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/paddlefishConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+
+configure_package_config_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/paddlefishConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/paddlefishConfig.cmake"
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/paddlefish)
+
+install(EXPORT paddlefishTargets
+    FILE paddlefishTargets.cmake
+    NAMESPACE paddlefish::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/paddlefish)
+
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/paddlefishConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/paddlefishConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/paddlefish)
+
+set(PADDLEFISH_PC_REQUIRES_PRIVATE "")
+if(PADDLEFISH_USE_ZLIB)
+    set(PADDLEFISH_PC_REQUIRES_PRIVATE "zlib")
+endif()
+
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/paddlefish.pc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/paddlefish.pc"
+    @ONLY)
+
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/paddlefish.pc"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)

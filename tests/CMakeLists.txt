@@ -113,3 +113,19 @@ if(PADDLEFISH_USE_ZLIB)
         endif()
     endforeach()
 endif()
+
+# Smoke-test the generated install tree from a separate consumer project.
+if(CMAKE_CONFIGURATION_TYPES)
+    set(_paddlefish_multi_config ON)
+else()
+    set(_paddlefish_multi_config OFF)
+endif()
+
+add_test(NAME install_tree_consumer
+    COMMAND ${CMAKE_COMMAND}
+        -DPADDLEFISH_BINARY_DIR=${CMAKE_BINARY_DIR}
+        -DCMAKE_BUILD_TYPE=$<CONFIG>
+        -DPADDLEFISH_MULTI_CONFIG=${_paddlefish_multi_config}
+        -DPADDLEFISH_EXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/install_tree_consumer.cmake)
+
