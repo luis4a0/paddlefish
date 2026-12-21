@@ -57,6 +57,7 @@ jobs:
     name: deb ${{ matrix.arch }}
     needs: select
     runs-on: ${{ matrix.runner }}
+    container: ubuntu:20.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -70,8 +71,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake debhelper fakeroot lintian zlib1g-dev
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake debhelper fakeroot lintian zlib1g-dev
 
       - name: Create source tarball
         run: |
@@ -88,12 +89,15 @@ jobs:
         run: dpkg-buildpackage -b -us -uc -rfakeroot
 
       - name: Check packages with lintian
-        # The Debian profile avoids Ubuntu-specific suite checks on the
-        # runner. A new package has no bug to close, so that pedantic tag
-        # is suppressed.
-        run: >-
-          lintian --profile debian --pedantic --fail-on warning
-          --suppress-tags initial-upload-closes-no-bugs ../*.changes
+        # Lintian 2.62 in Ubuntu 20.04 has no --fail-on flag; fail when it
+        # emits any tag. The Debian profile avoids Ubuntu-specific suite
+        # checks. Initial uploads have no ITP bug to close, so that tag is
+        # suppressed.
+        run: |
+          output=$(lintian --profile debian --pedantic \
+            --suppress-tags new-package-should-close-itp-bug ../*.changes 2>&1)
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -E '^[EWPIX]: ' && exit 1 || true
 
       - name: Collect artifacts
         run: |

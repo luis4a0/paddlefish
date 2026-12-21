@@ -5,7 +5,7 @@ set(_test_root "${CMAKE_CURRENT_BINARY_DIR}/install-tree-consumer")
 file(MAKE_DIRECTORY "${_test_root}")
 
 file(WRITE "${_test_root}/CMakeLists.txt" [=[
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.16)
 project(paddlefish_install_consumer LANGUAGES CXX)
 find_package(paddlefish CONFIG REQUIRED)
 add_executable(consumer main.cpp)

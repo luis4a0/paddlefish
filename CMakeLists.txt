@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with paddlefish.  If not, see <http://www.gnu.org/licenses/>.
 
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.16)
 
 project(paddlefish
         DESCRIPTION "PDF creation library"
