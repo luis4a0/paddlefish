@@ -1,0 +1,88 @@
+name: Debian package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, amd64, arm64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: deb ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.architecture == 'all' ||
+      inputs.architecture == matrix.arch
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture (or an emulated self-hosted
+          # runner); the build itself is architecture-independent.
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake debhelper fakeroot lintian zlib1g-dev
+
+      - name: Create source tarball
+        run: |
+          version=$(sed -n 's/^paddlefish (\([^)]*\)).*/\1/p' debian/changelog | head -1)
+          upstream=${version%%-*}
+          staging="../paddlefish-${upstream}"
+          mkdir -p "$staging"
+          tar -cf - --exclude=.git --exclude='*/.git' --exclude=debian \
+            --exclude=build . | tar -xf - -C "$staging"
+          tar -czf "../paddlefish_${upstream}.orig.tar.gz" \
+            -C .. "paddlefish-${upstream}"
+
+      - name: Build binary packages
+        run: dpkg-buildpackage -b -us -uc -rfakeroot
+
+      - name: Check packages with lintian
+        # The Debian profile avoids Ubuntu-specific suite checks on the
+        # runner. A new package has no bug to close, so that pedantic tag
+        # is suppressed.
+        run: >-
+          lintian --profile debian --pedantic --fail-on warning
+          --suppress-tags initial-upload-closes-no-bugs ../*.changes
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp ../*.deb ../*.changes ../*.buildinfo artifacts/
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-debs-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
