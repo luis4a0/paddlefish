@@ -1,0 +1,36 @@
+Source: paddlefish
+Section: libs
+Priority: optional
+Maintainer: Luis Peñaranda <luis.penaranda@gmx.com>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.22),
+               zlib1g-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/luis4a0/paddlefish
+Vcs-Git: https://github.com/luis4a0/paddlefish.git
+Vcs-Browser: https://github.com/luis4a0/paddlefish
+Rules-Requires-Root: no
+
+Package: libpaddlefish0
+Section: libs
+Architecture: any
+Multi-Arch: same
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: lightweight C++ library for creating PDF files
+ Paddlefish is a simple C++ library that generates PDF 1.4 documents.
+ It supports standard Type 1 fonts, TrueType fonts, images and colour
+ profiles, with an intentionally small object model.
+ .
+ This package contains the shared library.
+
+Package: libpaddlefish-dev
+Section: libdevel
+Architecture: any
+Multi-Arch: same
+Depends: libpaddlefish0 (= ${binary:Version}), zlib1g-dev, ${misc:Depends}
+Description: lightweight C++ library for creating PDF files (development files)
+ Paddlefish is a simple C++ library that generates PDF 1.4 documents.
+ .
+ This package contains the headers, CMake package configuration,
+ pkg-config metadata and resources needed to build programs that use
+ Paddlefish.

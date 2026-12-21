@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@ --buildsystem=cmake
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DPADDLEFISH_BUILD_TESTS=ON \
+		-DPADDLEFISH_BUILD_EXAMPLES=OFF \
+		-DPADDLEFISH_USE_ZLIB=ON \
+		-DPADDLEFISH_USE_STB_TRUETYPE=ON \
+		-DPADDLEFISH_USE_STB_IMAGE=ON
+
+override_dh_installchangelogs:
+	dh_installchangelogs CHANGELOG.md

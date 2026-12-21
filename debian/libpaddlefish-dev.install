@@ -1,0 +1,5 @@
+usr/include/paddlefish
+usr/lib/*/cmake/paddlefish
+usr/lib/*/pkgconfig/paddlefish.pc
+usr/lib/*/libpaddlefish.so
+usr/share/paddlefish/resources
