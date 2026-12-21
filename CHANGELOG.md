@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.9.13] - 2026-12-21
+
 ### Added
 - Installable CMake package (`paddlefish::paddlefish`) with generated config
   and version files.
@@ -16,6 +18,7 @@ Versioning.
 
 ### Changed
 - Install layout now uses GNUInstallDirs for libraries, headers and resources.
+- CMake minimum version lowered to 3.16 (Ubuntu 20.04/Debian 11 compatibility).
 
 ## [0.9.12] - 2026-12-14
 

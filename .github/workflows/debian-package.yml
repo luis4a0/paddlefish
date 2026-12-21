@@ -1,0 +1,116 @@
+name: Debian package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, amd64, arm64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture (or an emulated self-hosted
+          # runner); the build itself is architecture-independent.
+          case "$arch" in
+            all)
+              echo 'matrix=[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            amd64)
+              echo 'matrix=[{"arch":"amd64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            arm64)
+              echo 'matrix=[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: deb ${{ matrix.arch }}
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:20.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - name: Install checkout dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake debhelper fakeroot lintian zlib1g-dev
+
+      - name: Create source tarball
+        run: |
+          version=$(sed -n 's/^paddlefish (\([^)]*\)).*/\1/p' debian/changelog | head -1)
+          upstream=${version%%-*}
+          staging="../paddlefish-${upstream}"
+          mkdir -p "$staging"
+          tar -cf - --exclude=.git --exclude='*/.git' --exclude=debian \
+            --exclude=build . | tar -xf - -C "$staging"
+          tar -czf "../paddlefish_${upstream}.orig.tar.gz" \
+            -C .. "paddlefish-${upstream}"
+
+      - name: Build binary packages
+        run: dpkg-buildpackage -b -us -uc -rfakeroot
+
+      - name: Check packages with lintian
+        # Lintian 2.62 in Ubuntu 20.04 has no --fail-on flag; fail when it
+        # emits any tag. The Debian profile avoids Ubuntu-specific suite
+        # checks. Initial uploads have no ITP bug to close, so that tag is
+        # suppressed.
+        run: |
+          output=$(lintian --profile debian --pedantic \
+            --suppress-tags new-package-should-close-itp-bug ../*.changes 2>&1)
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -E '^[EWPIX]: ' && exit 1 || true
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp ../*.deb ../*.changes ../*.buildinfo artifacts/
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-debs-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
