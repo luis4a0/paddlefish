@@ -71,7 +71,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake debhelper fakeroot lintian zlib1g-dev
+          sudo apt-get install -y build-essential cmake debhelper fakeroot lintian zlib1g-dev
 
       - name: Create source tarball
         run: |
