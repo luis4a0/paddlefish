@@ -23,25 +23,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: deb ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.architecture == 'all' ||
-      inputs.architecture == matrix.arch
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
           # Add an entry here for another architecture. `runner` must be a
           # native host for that architecture (or an emulated self-hosted
           # runner); the build itself is architecture-independent.
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+          case "$arch" in
+            all)
+              echo 'matrix=[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            amd64)
+              echo 'matrix=[{"arch":"amd64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            arm64)
+              echo 'matrix=[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: deb ${{ matrix.arch }}
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
