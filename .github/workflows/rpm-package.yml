@@ -1,0 +1,119 @@
+name: RPM package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, x86_64, aarch64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture (or an emulated self-hosted
+          # runner); the build itself is architecture-independent.
+          case "$arch" in
+            all)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            x86_64)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            aarch64)
+              echo 'matrix=[{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: rpm ${{ matrix.arch }}
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    container: fedora:44
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      # Fedora 44 is the oldest still-supported Fedora release (EOL
+      # 2027-06-02), so it is the compatibility floor for the produced RPMs.
+      # git and ca-certificates must exist before checkout: the Fedora
+      # container image is too minimal for actions/checkout otherwise.
+      - name: Install checkout dependencies
+        run: dnf -y install git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: dnf -y install cmake gcc-c++ zlib-devel rpm-build rpmlint tar gzip
+
+      - name: Create source tarball
+        run: |
+          version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/rpm/paddlefish.spec | head -1)
+          topdir="$PWD/../rpmbuild"
+          mkdir -p "$topdir/SOURCES" "$topdir/SPECS" "$topdir/BUILD" \
+                   "$topdir/BUILDROOT" "$topdir/RPMS" "$topdir/SRPMS"
+          staging="../paddlefish-${version}"
+          mkdir -p "$staging"
+          tar -cf - --exclude=.git --exclude='*/.git' --exclude=debian \
+            --exclude=packaging --exclude=.github --exclude=build . | \
+            tar -xf - -C "$staging"
+          tar -czf "$topdir/SOURCES/paddlefish-${version}.tar.gz" \
+            -C .. "paddlefish-${version}"
+          rm -rf "$staging"
+          cp packaging/rpm/paddlefish.spec "$topdir/SPECS/"
+
+      - name: Build RPM packages
+        run: rpmbuild -ba --define "_topdir $PWD/../rpmbuild" ../rpmbuild/SPECS/paddlefish.spec
+
+      - name: Check packages with rpmlint
+        # rpmlint exits 0 when no error was reported (warnings do not
+        # affect the exit status) and 64 when at least one error was found,
+        # so a non-zero exit fails this step. The one expected error
+        # (no-binary on the documentation metapackage) is filtered with a
+        # justification in packaging/rpm/paddlefish.rpmlintrc.
+        run: rpmlint -r packaging/rpm/paddlefish.rpmlintrc ../rpmbuild/RPMS/*/*.rpm ../rpmbuild/SRPMS/*.src.rpm
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp ../rpmbuild/RPMS/*/*.rpm ../rpmbuild/SRPMS/*.src.rpm artifacts/
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-rpms-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
