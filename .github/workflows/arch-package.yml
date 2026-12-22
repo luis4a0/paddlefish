@@ -1,0 +1,173 @@
+name: Arch package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, x86_64, aarch64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture (or an emulated self-hosted
+          # runner) and `image` the container to build in. The official Arch
+          # image ships amd64 only, so the aarch64 job runs in an Arch Linux
+          # ARM based image; `keyring` is the package that refreshes the
+          # signature keys used by that image's repositories.
+          case "$arch" in
+            all)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04","image":"archlinux:latest","keyring":"archlinux-keyring"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","image":"menci/archlinuxarm:latest","keyring":"archlinuxarm-keyring"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            x86_64)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04","image":"archlinux:latest","keyring":"archlinux-keyring"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            aarch64)
+              echo 'matrix=[{"arch":"aarch64","runner":"ubuntu-24.04-arm","image":"menci/archlinuxarm:latest","keyring":"archlinuxarm-keyring"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: arch ${{ matrix.arch }}
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - name: Install checkout dependencies
+        run: |
+          # pacman 7's Landlock filesystem sandbox cannot be applied in an
+          # unprivileged build container; the official image already ships
+          # with it disabled, so align the aarch64 image the same way.
+          sed -i 's/^#DisableSandboxFilesystem/DisableSandboxFilesystem/' \
+            /etc/pacman.conf
+          # actions/checkout needs git, and the containers are minimal.
+          # Bootstrap the keyring first so that signature checks work.
+          if [ ! -e /etc/pacman.d/gnupg/pubring.gpg ]; then
+            pacman-key --init
+          fi
+          pacman -Sy --noconfirm "${{ matrix.keyring }}"
+          pacman -Sy --noconfirm git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Refresh pacman keyring and databases
+        run: |
+          if [ ! -e /etc/pacman.d/gnupg/pubring.gpg ]; then
+            pacman-key --init
+          fi
+          pacman -Sy --noconfirm "${{ matrix.keyring }}"
+          pacman -Syu --noconfirm
+
+      - name: Install build dependencies
+        run: |
+          # base-devel (make, fakeroot, binutils, sudo) plus the PKGBUILD
+          # makedepends and the namcap package checker.
+          pacman -S --noconfirm --needed base-devel cmake gcc zlib namcap sudo
+
+      - name: Create build user
+        # makepkg refuses to run as root.
+        run: |
+          useradd --create-home builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+
+      - name: Create source tarball
+        run: |
+          pkgver=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          staging="$(mktemp -d)/paddlefish-${pkgver}"
+          mkdir -p "$staging"
+          tar -cf - --exclude=.git --exclude='*/.git' --exclude=.github \
+              --exclude=debian --exclude=packaging --exclude=build . |
+            tar -xf - -C "$staging"
+          tar -czf "packaging/arch/paddlefish-${pkgver}.tar.gz" \
+              -C "$(dirname "$staging")" "paddlefish-${pkgver}"
+
+      - name: Build packages
+        working-directory: packaging/arch
+        run: |
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          sudo -u builder -- makepkg -sf --noconfirm
+
+      - name: Check packages with namcap
+        run: |
+          # namcap reports problems as `E:` lines; print the whole report
+          # (errors, warnings and info) and fail on errors. The unversioned
+          # development symlink lives in `paddlefish` while its target
+          # libpaddlefish.so.0 lives in `libpaddlefish` (the same split as
+          # the Debian packages); the strict versioned depends makes it
+          # resolve after installation, which the next step verifies.
+          status=0
+          for pkg in packaging/arch/*.pkg.tar.*; do
+            if [ ! -e "$pkg" ]; then
+              echo "No package produced" >&2
+              status=1
+              continue
+            fi
+            output=$(namcap "$pkg" 2>&1) || true
+            printf '%s\n' "$output"
+            errors=$(printf '%s\n' "$output" | grep '^E: ' |
+              grep -v 'points to non-existing libpaddlefish.so.0' || true)
+            if [ -n "$errors" ]; then
+              status=1
+            fi
+          done
+          exit "$status"
+
+      - name: Verify packages install
+        run: |
+          # Install both split packages together: this proves the package
+          # set is consistent (no file conflicts, dependencies resolve) and
+          # that the development symlink suppressed above really resolves.
+          pacman -U --noconfirm packaging/arch/*.pkg.tar.* || exit 1
+          test -e /usr/lib/libpaddlefish.so || exit 1
+          pkg-config --exists paddlefish || exit 1
+          pkg-config --modversion paddlefish
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp packaging/arch/*.pkg.tar.* artifacts/
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-arch-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
