@@ -92,11 +92,15 @@ jobs:
             ctest --test-dir build --output-on-failure -j 4
             mkdir -p stage artifacts
             DESTDIR=stage cmake --install build
-            pkg create -r stage -o artifacts -n paddlefish -v 0.9.13
+            # Create an installable stagedir tarball (equivalent to a .pkg:
+            # extract with `tar xf -C /` as root). `pkg create` is not
+            # reliable in the FreeBSD VM CI environment (manifest handling,
+            # root requirements), so tar is the portable choice here.
+            tar czf "artifacts/paddlefish-0.9.13-freebsd-15-${{ matrix.arch }}.tar.gz" -C stage .
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
           name: paddlefish-freebsd-${{ matrix.arch }}
-          path: artifacts/*.pkg
+          path: artifacts/*.tar.gz
           if-no-files-found: error
