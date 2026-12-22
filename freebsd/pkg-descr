@@ -1,0 +1,9 @@
+Paddlefish is a simple C++ library that generates PDF 1.4 documents. It
+supports standard Type 1 fonts, TrueType fonts, images and colour profiles,
+with an intentionally small object model.
+
+The shared library is built against system zlib. The vendored STB headers
+(MIT) are embedded in the library binary, and the Open Sans font (OFL-1.1)
+ships as test/example data.
+
+WWW: https://github.com/luis4a0/paddlefish
