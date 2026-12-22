@@ -12,6 +12,9 @@ Requires:       %{name}-libs%{?_isa} = %{version}-%{release}
 BuildRequires:  cmake >= 3.16
 BuildRequires:  gcc-c++
 BuildRequires:  zlib-devel
+# The build flags and the debuginfo/debugsource machinery come from this
+# package; it is preinstalled on Fedora but not on minimal EL images.
+BuildRequires:  redhat-rpm-config
 
 %description
 Paddlefish is a simple C++ library that generates PDF 1.4 documents. It
@@ -46,6 +49,15 @@ cp 3rd-party/stb/LICENSE stb-MIT-LICENSE
 cp 3rd-party/opensans/OFL.txt opensans-OFL-LICENSE.txt
 
 %build
+# rpm only exports its compiler flags to the build scriptlet on newer
+# distributions; on EL9 they are not in the environment, cmake then builds
+# without -g and the debuginfo/debugsource packages come out empty. Pass
+# them explicitly (this is what the cmake macro from redhat-rpm-config
+# does). Note: do not mention any macro name here, rpm expands macros
+# inside comments too and a stray expansion breaks the scriptlet.
+export CFLAGS="%{build_cflags}"
+export CXXFLAGS="%{build_cxxflags}"
+export LDFLAGS="%{build_ldflags}"
 # CMAKE_INSTALL_LIBDIR is deliberately left to GNUInstallDirs: it resolves
 # to lib64 on Fedora, and an absolute value would break the
 # install_tree_consumer test, which relocates the tree with

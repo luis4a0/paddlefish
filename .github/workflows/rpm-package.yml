@@ -14,6 +14,12 @@ on:
         default: all
         type: choice
         options: [all, x86_64, aarch64]
+      distro:
+        description: Build only one distribution, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, fedora, centos]
 
 permissions:
   contents: read
@@ -24,7 +30,7 @@ concurrency:
 
 jobs:
   select:
-    name: Select architectures
+    name: Select build targets
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
@@ -34,30 +40,48 @@ jobs:
         run: |
           arch="${{ inputs.architecture }}"
           [ -n "$arch" ] || arch=all
-          # Add an entry here for another architecture. `runner` must be a
-          # native host for that architecture (or an emulated self-hosted
-          # runner); the build itself is architecture-independent.
-          case "$arch" in
-            all)
-              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
-              ;;
-            x86_64)
-              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
-              ;;
-            aarch64)
-              echo 'matrix=[{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unknown architecture: $arch" >&2
-              exit 1
-              ;;
-          esac
+          distro="${{ inputs.distro }}"
+          [ -n "$distro" ] || distro=all
+          # Add a distribution here to build it too. `runner` must be a
+          # native host for `arch` (or an emulated self-hosted runner) and
+          # `image` the container used to build and lint the packages.
+          json="["
+          first=1
+          for a in x86_64 aarch64; do
+            case "$arch" in all|"$a") ;; *) continue ;; esac
+            case "$a" in
+              x86_64) runner=ubuntu-24.04 ;;
+              aarch64) runner=ubuntu-24.04-arm ;;
+            esac
+            for d in fedora centos; do
+              case "$distro" in all|"$d") ;; *) continue ;; esac
+              case "$d" in
+                # Fedora 44 is the oldest still-supported Fedora release
+                # (EOL 2027-06-02), so it is the compatibility floor for
+                # the Fedora-flavoured RPMs.
+                fedora) image=fedora:44 ;;
+                # CentOS Stream 9 is the oldest supported EL release; its
+                # RPMs have the lowest glibc floor of the two and also
+                # install on newer Fedora releases.
+                centos) image=quay.io/centos/centos:stream9 ;;
+              esac
+              [ "$first" -eq 1 ] || json="$json,"
+              json="$json{\"arch\":\"$a\",\"distro\":\"$d\",\"runner\":\"$runner\",\"image\":\"$image\"}"
+              first=0
+            done
+          done
+          json="$json]"
+          if [ "$json" = "[]" ]; then
+            echo "No build targets selected" >&2
+            exit 1
+          fi
+          echo "matrix=$json" >> "$GITHUB_OUTPUT"
 
   build:
-    name: rpm ${{ matrix.arch }}
+    name: rpm ${{ matrix.distro }} ${{ matrix.arch }}
     needs: select
     runs-on: ${{ matrix.runner }}
-    container: fedora:44
+    container: ${{ matrix.image }}
     # dnf metadata refresh and package installation have taken up to 27
     # minutes on a loaded x86_64 runner, so allow more than the 30 minutes
     # the other package workflows use.
@@ -67,10 +91,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.matrix) }}
     steps:
-      # Fedora 44 is the oldest still-supported Fedora release (EOL
-      # 2027-06-02), so it is the compatibility floor for the produced RPMs.
-      # git and ca-certificates must exist before checkout: the Fedora
-      # container image is too minimal for actions/checkout otherwise.
+      # git and ca-certificates must exist before checkout: both
+      # distribution images are too minimal for actions/checkout otherwise.
       - name: Install checkout dependencies
         run: dnf -y install git ca-certificates
 
@@ -80,7 +102,10 @@ jobs:
           submodules: recursive
 
       - name: Install build dependencies
-        run: dnf -y install cmake gcc-c++ zlib-devel rpm-build rpmlint tar gzip
+        # redhat-rpm-config provides the compiler flag and debuginfo
+        # macros; it is preinstalled on Fedora but not on the minimal
+        # CentOS Stream image.
+        run: dnf -y install cmake gcc-c++ zlib-devel rpm-build redhat-rpm-config rpmlint tar gzip
 
       - name: Create source tarball
         run: |
@@ -102,12 +127,18 @@ jobs:
         run: rpmbuild -ba --define "_topdir $PWD/../rpmbuild" ../rpmbuild/SPECS/paddlefish.spec
 
       - name: Check packages with rpmlint
-        # rpmlint exits 0 when no error was reported (warnings do not
-        # affect the exit status) and 64 when at least one error was found,
-        # so a non-zero exit fails this step. The one expected error
-        # (no-binary on the documentation metapackage) is filtered with a
+        # rpmlint 2.x (Fedora) loads the filter file with -r while
+        # rpmlint 1.x (EL9) only knows -f. Both exit 0 when no error was
+        # reported (warnings do not affect the exit status), so a
+        # non-zero exit fails this step. The one expected error (no-binary
+        # on the documentation metapackage) is filtered with a
         # justification in packaging/rpm/paddlefish.rpmlintrc.
-        run: rpmlint -r packaging/rpm/paddlefish.rpmlintrc ../rpmbuild/RPMS/*/*.rpm ../rpmbuild/SRPMS/*.src.rpm
+        run: |
+          if rpmlint --help 2>&1 | grep -q -- '--rpmlintrc'; then
+            rpmlint -r packaging/rpm/paddlefish.rpmlintrc ../rpmbuild/RPMS/*/*.rpm ../rpmbuild/SRPMS/*.src.rpm
+          else
+            rpmlint -f packaging/rpm/paddlefish.rpmlintrc ../rpmbuild/RPMS/*/*.rpm ../rpmbuild/SRPMS/*.src.rpm
+          fi
 
       - name: Collect artifacts
         run: |
@@ -117,6 +148,6 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: paddlefish-rpms-${{ matrix.arch }}
+          name: paddlefish-rpms-${{ matrix.distro }}-${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
