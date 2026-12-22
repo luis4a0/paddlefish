@@ -1,0 +1,60 @@
+# Maintainer: Luis Peñaranda <luis.penaranda@gmx.com>
+#
+# Split package mirroring the Debian layout: libpaddlefish carries the
+# runtime shared library, paddlefish the development files (headers, CMake
+# package configuration, pkg-config metadata and resources).
+#
+# The source is a generated tarball (top-level directory paddlefish-$pkgver)
+# created from the checkout, so the checksum is SKIP; see the Arch packaging
+# pull request for the AUR publishing procedure.
+
+pkgbase=paddlefish
+pkgname=(libpaddlefish paddlefish)
+pkgver=0.9.13
+pkgrel=1
+pkgdesc="lightweight C++ library for creating PDF files"
+arch=('x86_64' 'aarch64')
+url="https://github.com/luis4a0/paddlefish"
+license=('GPL-3.0-or-later')
+makedepends=('cmake' 'gcc' 'zlib')
+source=("paddlefish-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "paddlefish-${pkgver}" -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_SHARED_LIBS=ON \
+        -DPADDLEFISH_BUILD_TESTS=ON \
+        -DPADDLEFISH_BUILD_EXAMPLES=OFF \
+        -DPADDLEFISH_USE_ZLIB=ON \
+        -DPADDLEFISH_USE_STB_TRUETYPE=ON \
+        -DPADDLEFISH_USE_STB_IMAGE=ON
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package_libpaddlefish() {
+  pkgdesc="lightweight C++ library for creating PDF files (runtime library)"
+  depends=('zlib')
+
+  DESTDIR="${pkgdir}" cmake --install build
+  rm -rf "${pkgdir}/usr/include" \
+         "${pkgdir}/usr/share" \
+         "${pkgdir}/usr/lib/cmake" \
+         "${pkgdir}/usr/lib/pkgconfig"
+  rm -f "${pkgdir}/usr/lib/libpaddlefish.so"
+}
+
+package_paddlefish() {
+  pkgdesc="lightweight C++ library for creating PDF files (development files)"
+  # zlib mirrors the Debian libpaddlefish-dev dependency; paddlefish.pc
+  # declares it in Requires.private.
+  depends=("libpaddlefish=${pkgver}" 'zlib')
+
+  DESTDIR="${pkgdir}" cmake --install build
+  rm -f "${pkgdir}/usr/lib"/libpaddlefish.so.*
+}
