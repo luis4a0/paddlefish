@@ -80,7 +80,6 @@ jobs:
           # only cmake needs to be installed from pkg.
           prepare: pkg install -y cmake
           run: |
-            cd /github/workspace
             cmake -S . -B build \
               -DCMAKE_BUILD_TYPE=Release \
               -DBUILD_SHARED_LIBS=ON \
@@ -92,7 +91,7 @@ jobs:
             cmake --build build --parallel $(sysctl -n hw.ncpu)
             ctest --test-dir build --output-on-failure -j 4
             mkdir -p stage artifacts
-            DESTDIR=/github/workspace/stage cmake --install build
+            DESTDIR=stage cmake --install build
             pkg create -r stage -o artifacts -n paddlefish -v 0.9.13
 
       - name: Upload packages
