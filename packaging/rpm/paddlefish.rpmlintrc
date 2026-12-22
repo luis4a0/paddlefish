@@ -1,0 +1,9 @@
+# rpmlint filters for the Paddlefish RPM packaging.
+#
+# E: no-binary fires on the main "paddlefish" package: that package is a
+# documentation metapackage by design -- the shared library lives in
+# "paddlefish-libs" and the development files in "paddlefish-devel",
+# following Fedora's -libs naming convention for library packages. An
+# arch-specific package whose only content is documentation is therefore
+# expected and the check does not apply.
+addFilter("E: no-binary")
