@@ -103,7 +103,12 @@ class Image: public PdfObject
               unsigned *decode_array,
               bool flate = true);
 
-        ~Image() {};
+        ~Image() {
+            if (matrix) {
+                free(matrix);
+                matrix = NULL;
+            }
+        };
 
         std::ostream& to_stream(std::ostream &o) const { return o << get_contents(); }
 
