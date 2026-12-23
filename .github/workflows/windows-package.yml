@@ -85,11 +85,14 @@ jobs:
           $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
           cmd /c "call `"$vcVars`" && cmake --build build --config Release --target paddlefish"
 
-      - name: Build
+      - name: Build tests and remaining targets
+        # Build without --parallel: tests link against paddlefish.lib, so with
+        # --parallel they start before the library is ready and fail with
+        # LNK1181. The test targets are small, so a serial build is fine.
         shell: pwsh
         run: |
           $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
-          cmd /c "call `"$vcVars`" && cmake --build build --config Release --parallel"
+          cmd /c "call `"$vcVars`" && cmake --build build --config Release"
 
       - name: Test
         shell: pwsh
