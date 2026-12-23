@@ -35,10 +35,21 @@ if(NOT _result EQUAL 0)
   message(FATAL_ERROR "cmake --install failed: ${_result}")
 endif()
 
+set(_configure_args
+    -S "${_test_root}"
+    -B "${_test_root}/build"
+    -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+    -DCMAKE_PREFIX_PATH=${_test_root}/prefix)
+if(PADDLEFISH_TOOLCHAIN_FILE)
+  # Forward the toolchain file (e.g. vcpkg) so find_dependency(ZLIB) in the
+  # installed package can locate zlib on platforms where it is not a system
+  # library (Windows).
+  list(APPEND _configure_args
+      "-DCMAKE_TOOLCHAIN_FILE=${PADDLEFISH_TOOLCHAIN_FILE}")
+endif()
+
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -S "${_test_root}" -B "${_test_root}/build"
-      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-      -DCMAKE_PREFIX_PATH=${_test_root}/prefix
+  COMMAND "${CMAKE_COMMAND}" ${_configure_args}
   RESULT_VARIABLE _result)
 if(NOT _result EQUAL 0)
   message(FATAL_ERROR "consumer configure failed: ${_result}")

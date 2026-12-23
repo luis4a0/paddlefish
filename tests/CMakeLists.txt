@@ -127,5 +127,6 @@ add_test(NAME install_tree_consumer
         -DCMAKE_BUILD_TYPE=$<CONFIG>
         -DPADDLEFISH_MULTI_CONFIG=${_paddlefish_multi_config}
         -DPADDLEFISH_EXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+        -DPADDLEFISH_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_tree_consumer.cmake)
 
