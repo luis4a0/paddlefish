@@ -79,6 +79,12 @@ jobs:
           $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
           cmd /c "call `"$vcVars`" && cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DPADDLEFISH_BUILD_TESTS=ON -DPADDLEFISH_BUILD_EXAMPLES=OFF -DPADDLEFISH_USE_ZLIB=ON -DPADDLEFISH_USE_STB_TRUETYPE=ON -DPADDLEFISH_USE_STB_IMAGE=ON -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
 
+      - name: Build library first (tests depend on paddlefish.lib)
+        shell: pwsh
+        run: |
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && cmake --build build --config Release --target paddlefish"
+
       - name: Build
         shell: pwsh
         run: |
