@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
-         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-         Name="LuisPenaranda.Paddlefish"
-         Publisher="CN=Luis Peñaranda"
-         Version="0.9.13.0">
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10">
 
   <Identity Name="LuisPenaranda.Paddlefish"
             Publisher="CN=Luis Peñaranda"
-            Version="0.9.13.0" />
+            Version="0.9.13.0"
+            ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>Paddlefish</DisplayName>
