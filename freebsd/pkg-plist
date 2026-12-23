@@ -1,0 +1,45 @@
+@comment $FreeBSD: head/print/paddlefish/pkg-plist $
+
+share/licenses/paddlefish-0.9.13/catalog.mk
+share/licenses/paddlefish-0.9.13/LICENSE
+share/licenses/paddlefish-0.9.13/GPLv3+
+include/paddlefish/cid_to_gid.h
+include/paddlefish/color_profile.h
+include/paddlefish/colorspace_properties.h
+include/paddlefish/command.h
+include/paddlefish/custom_object.h
+include/paddlefish/document.h
+include/paddlefish/file_stream.h
+include/paddlefish/flate.h
+include/paddlefish/font.h
+include/paddlefish/graphics_state.h
+include/paddlefish/image.h
+include/paddlefish/info.h
+include/paddlefish/ocg.h
+include/paddlefish/paddlefish.h
+include/paddlefish/page.h
+include/paddlefish/pdf_object.h
+include/paddlefish/resources_dict.h
+include/paddlefish/text.h
+include/paddlefish/text_state.h
+include/paddlefish/truetype.h
+include/paddlefish/util.h
+include/paddlefish/version.h
+lib/libpaddlefish.so.0
+lib/libpaddlefish.so.0.9.13
+lib/libpaddlefish.so
+lib/cmake/paddlefish/paddlefishConfig.cmake
+lib/cmake/paddlefish/paddlefishConfigVersion.cmake
+lib/cmake/paddlefish/paddlefishTargets.cmake
+lib/pkgconfig/paddlefish.pc
+share/doc/paddlefish/CHANGELOG.md
+share/doc/paddlefish/README.md
+share/paddlefish/resources/compatibleWithAdobeRGB1998.icc
+share/paddlefish/resources/orgonite.jpg
+share/paddlefish/resources/orgonite_cmyk.jpg
+share/paddlefish/resources/orgonite_gray.jpg
+share/paddlefish/resources/sRGB.icc
+@dir include/paddlefish
+@dir lib/cmake/paddlefish
+@dir share/doc/paddlefish
+@dir share/paddlefish/resources

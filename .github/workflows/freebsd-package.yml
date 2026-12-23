@@ -1,0 +1,111 @@
+name: FreeBSD package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, x86_64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture; the FreeBSD guest runs inside
+          # a QEMU/KVM VM provided by vmactions/freebsd-vm.
+          case "$arch" in
+            all|x86_64)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            x86_64)
+              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            aarch64)
+              # vmactions/freebsd-vm@v1 cannot run aarch64 FreeBSD guests on
+              # GitHub-hosted runners (qemu-system-aarch64 is not installed
+              # on the arm64 host runners), so aarch64 builds are intentionally
+              # not offered here; see the PR body.
+              echo "aarch64 is not supported by vmactions/freebsd-vm on GitHub-hosted runners" >&2
+              exit 1
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: freebsd ${{ matrix.arch }}
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    # FreeBSD VM builds are slower than container builds; allow headroom.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      # FreeBSD 15.2 is the current still-supported release; building on it
+      # sets the compatibility floor for the produced packages.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build and package in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.2'
+          usesh: true
+          # zlib is part of the FreeBSD base system (headers in /usr/include);
+          # only cmake needs to be installed from pkg.
+          prepare: pkg install -y cmake
+          run: |
+            cmake -S . -B build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON \
+              -DPADDLEFISH_BUILD_TESTS=ON \
+              -DPADDLEFISH_BUILD_EXAMPLES=OFF \
+              -DPADDLEFISH_USE_ZLIB=ON \
+              -DPADDLEFISH_USE_STB_TRUETYPE=ON \
+              -DPADDLEFISH_USE_STB_IMAGE=ON
+            cmake --build build --parallel $(sysctl -n hw.ncpu)
+            ctest --test-dir build --output-on-failure -j 4
+            mkdir -p stage artifacts
+            DESTDIR=stage cmake --install build
+            # Create an installable stagedir tarball (equivalent to a .pkg:
+            # extract with `tar xf -C /` as root). `pkg create` is not
+            # reliable in the FreeBSD VM CI environment (manifest handling,
+            # root requirements), so tar is the portable choice here.
+            tar czf "artifacts/paddlefish-0.9.13-freebsd-15-${{ matrix.arch }}.tar.gz" -C stage .
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-freebsd-${{ matrix.arch }}
+          path: artifacts/*.tar.gz
+          if-no-files-found: error
