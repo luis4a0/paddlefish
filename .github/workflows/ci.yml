@@ -49,6 +49,14 @@ jobs:
             zlib: 'ON'
             shared_libs: 'ON'
             extra: ''
+          - name: linux-gcc-sanitizer
+            os: ubuntu-latest
+            stb_image: 'ON'
+            stb_truetype: 'ON'
+            examples: 'OFF'
+            zlib: 'ON'
+            shared_libs: 'OFF'
+            extra: '-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"'
           - name: linux-gcc-nostb
             os: ubuntu-latest
             stb_image: 'OFF'
@@ -122,7 +130,14 @@ jobs:
 
       - name: Test
         shell: bash
-        run: ctest --test-dir build -C Release --output-on-failure -j 4
+        run: |
+          if [[ "${{ matrix.name }}" == "linux-gcc-sanitizer" ]]; then
+            # Exclude install_tree_consumer under sanitizer (the consumer build
+            # lacks the sanitizer link flags in its external standalone project).
+            ctest --test-dir build -C Release --output-on-failure -j 4 -E install_tree_consumer
+          else
+            ctest --test-dir build -C Release --output-on-failure -j 4
+          fi
 
   freebsd:
     name: freebsd-clang-stb
