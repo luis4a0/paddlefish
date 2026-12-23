@@ -32,7 +32,7 @@
 
   <Applications>
     <Application Id="PaddlefishInfo"
-                 Executable="paddlefish-info.exe"
+                 Executable="bin\paddlefish-info.exe"
                  EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
           DisplayName="Paddlefish Info"

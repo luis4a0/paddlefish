@@ -67,6 +67,7 @@ Copy-Item -Path "$StagingDir\*" -Destination $msixDir -Recurse -Force
 # Copy manifest + assets.
 Copy-Item -Path "$PSScriptRoot\Package.appxmanifest" -Destination "$msixDir\Package.appxmanifest" -Force
 if (Test-Path "$PSScriptRoot\Assets") {
+    New-Item -ItemType Directory -Path "$msixDir\Assets" -Force | Out-Null
     Copy-Item -Path "$PSScriptRoot\Assets\*" -Destination "$msixDir\Assets\" -Recurse -Force
 }
 
