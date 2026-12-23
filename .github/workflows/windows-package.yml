@@ -1,0 +1,126 @@
+name: Windows package
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build only one architecture, or all of them
+        required: false
+        default: all
+        type: choice
+        options: [all, x64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Set build matrix
+        id: set
+        run: |
+          arch="${{ inputs.architecture }}"
+          [ -n "$arch" ] || arch=all
+          # Add an entry here for another architecture. `runner` must be a
+          # native host for that architecture; the build itself is
+          # architecture-independent.
+          case "$arch" in
+            all)
+              echo 'matrix=[{"arch":"x64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            x64)
+              echo 'matrix=[{"arch":"x64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: windows ${{ matrix.arch }}
+    needs: select
+    runs-on: windows-latest
+    # MSVC builds are slower than container builds; allow headroom.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install zlib (vcpkg)
+        # zlib is not part of Windows; cmake comes preinstalled on
+        # windows-latest runners. vcpkg is also preinstalled and provides
+        # zlib for MSVC x64.
+        shell: pwsh
+        run: "C:\\vcpkg\\vcpkg.exe install zlib:x64-windows"
+
+      - name: Configure CMake (MSVC x64)
+        shell: pwsh
+        run: |
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DPADDLEFISH_BUILD_TESTS=ON -DPADDLEFISH_BUILD_EXAMPLES=OFF -DPADDLEFISH_USE_ZLIB=ON -DPADDLEFISH_USE_STB_TRUETYPE=ON -DPADDLEFISH_USE_STB_IMAGE=ON -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
+
+      - name: Build library first (tests depend on paddlefish.lib)
+        shell: pwsh
+        run: |
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && cmake --build build --config Release --target paddlefish"
+
+      - name: Build tests and remaining targets
+        # Build without --parallel: tests link against paddlefish.lib, so with
+        # --parallel they start before the library is ready and fail with
+        # LNK1181. The test targets are small, so a serial build is fine.
+        shell: pwsh
+        run: |
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && cmake --build build --config Release"
+
+      - name: Test
+        shell: pwsh
+        run: |
+          # ctest launches the test executables directly; make the DLLs they
+          # link against (paddlefish.dll, zlib) discoverable on PATH. Without
+          # this, Windows shows a blocking "DLL not found" dialog on each test.
+          $env:PATH = "$PWD\build\src\Release;C:\vcpkg\installed\x64-windows\bin;$env:PATH"
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && ctest --test-dir build -C Release --output-on-failure --timeout 180"
+
+      - name: Install to staging
+        shell: pwsh
+        run: |
+          $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
+          cmd /c "call `"$vcVars`" && cmake --install build --prefix staging"
+          # paddlefish.dll links against zlib's DLL from vcpkg (libz.dll);
+          # bundle any vcpkg runtime DLLs so the ZIP and MSIX artifacts are
+          # self-contained at runtime.
+          Copy-Item "C:\vcpkg\installed\x64-windows\bin\*.dll" "staging\bin\" -Force
+
+      - name: Package (ZIP + MSIX)
+        shell: pwsh
+        run: ./packaging/windows/package.ps1 -StagingDir staging -OutputDir artifacts -Version 0.9.13 -Arch ${{ matrix.arch }}
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddlefish-windows-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
