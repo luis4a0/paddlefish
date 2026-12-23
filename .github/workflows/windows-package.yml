@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
-          cmd /c "call `"$vcVars`" && ctest --test-dir build --config Release --output-on-failure"
+          cmd /c "call `"$vcVars`" && ctest --test-dir build -C Release --output-on-failure"
 
       - name: Install to staging
         shell: pwsh
