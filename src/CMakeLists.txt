@@ -13,6 +13,13 @@ set_target_properties(paddlefish PROPERTIES
     EXPORT_NAME paddlefish
     OUTPUT_NAME paddlefish)
 
+# On Windows/MSVC, a shared library produces a DLL but only generates the
+# import library (.lib) when all symbols are exported. Tests link against
+# paddlefish.lib, so enable it here. This has no effect on Linux/macOS.
+if(MSVC)
+    set_target_properties(paddlefish PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif(MSVC)
+
 target_include_directories(paddlefish
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
