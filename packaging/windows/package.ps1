@@ -64,8 +64,8 @@ if (Test-Path $msixDir) { Remove-Item -Recurse -Force $msixDir }
 New-Item -ItemType Directory -Path $msixDir -Force | Out-Null
 Copy-Item -Path "$StagingDir\*" -Destination $msixDir -Recurse -Force
 
-# Copy manifest + assets.
-Copy-Item -Path "$PSScriptRoot\Package.appxmanifest" -Destination "$msixDir\Package.appxmanifest" -Force
+# Copy manifest (must be named AppxManifest.xml for /d packing) + assets.
+Copy-Item -Path "$PSScriptRoot\Package.appxmanifest" -Destination "$msixDir\AppxManifest.xml" -Force
 if (Test-Path "$PSScriptRoot\Assets") {
     New-Item -ItemType Directory -Path "$msixDir\Assets" -Force | Out-Null
     Copy-Item -Path "$PSScriptRoot\Assets\*" -Destination "$msixDir\Assets\" -Recurse -Force
@@ -82,7 +82,7 @@ if (-not $makeappx) {
     Write-Error "makeappx.exe ($Arch) not found in Windows SDK"
 }
 
-& $makeappx pack /o /h "$OutputDir\$msixName" /m "$msixDir\Package.appxmanifest" /p "$msixDir"
+& $makeappx pack /o /d "$msixDir" /p "$OutputDir\$msixName"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "makeappx failed (exit code $LASTEXITCODE)"
 }
