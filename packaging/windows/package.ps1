@@ -71,10 +71,15 @@ if (Test-Path "$PSScriptRoot\Assets") {
     Copy-Item -Path "$PSScriptRoot\Assets\*" -Destination "$msixDir\Assets\" -Recurse -Force
 }
 
-# Locate makeappx.exe from the Windows SDK.
-$makeappx = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter makeappx.exe | Select-Object -First 1
+# Locate makeappx.exe from the Windows SDK. The SDK ships binaries for
+# several architectures; pick the one matching the package architecture.
+$makeappx = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory |
+    Sort-Object Name -Descending |
+    ForEach-Object { Join-Path $_.FullName "$Arch\makeappx.exe" } |
+    Where-Object { Test-Path $_ } |
+    Select-Object -First 1
 if (-not $makeappx) {
-    Write-Error "makeappx.exe not found in Windows SDK"
+    Write-Error "makeappx.exe ($Arch) not found in Windows SDK"
 }
 
 & $makeappx pack /o /h "$OutputDir\$msixName" /m "$msixDir\Package.appxmanifest" /p "$msixDir"
