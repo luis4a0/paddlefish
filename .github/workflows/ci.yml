@@ -49,6 +49,14 @@ jobs:
             zlib: 'ON'
             shared_libs: 'ON'
             extra: ''
+          - name: linux-gcc-sanitizer
+            os: ubuntu-latest
+            stb_image: 'ON'
+            stb_truetype: 'ON'
+            examples: 'OFF'
+            zlib: 'ON'
+            shared_libs: 'OFF'
+            extra: '-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"'
           - name: linux-gcc-nostb
             os: ubuntu-latest
             stb_image: 'OFF'
