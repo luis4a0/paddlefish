@@ -30,6 +30,11 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
+$OutputDir = $OutputDir.TrimEnd('\', '/')
+if (-not (Test-Path $OutputDir)) {
+    New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+}
+
 $zipName = "paddlefish-${Version}-${Arch}.zip"
 $msixName = "paddlefish-${Version}-${Arch}.msix"
 
@@ -50,6 +55,9 @@ Copy-Item -Path "$StagingDir\*" -Destination $msixDir -Recurse -Force
 Write-Host "=== Compiling paddlefish-info.exe ==="
 $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
 cmd /c "call `"$vcVars`" && cl.exe /nologo /EHsc /Fe`"$StagingDir\bin\paddlefish-info.exe`" `"$PSScriptRoot\paddlefish-info.cpp`""
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to compile paddlefish-info.exe (exit code $LASTEXITCODE)"
+}
 
 # Re-copy after the build (cl may have written into StagingDir).
 if (Test-Path $msixDir) { Remove-Item -Recurse -Force $msixDir }
@@ -69,6 +77,9 @@ if (-not $makeappx) {
 }
 
 & $makeappx pack /o /h "$OutputDir\$msixName" /m "$msixDir\Package.appxmanifest" /p "$msixDir"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "makeappx failed (exit code $LASTEXITCODE)"
+}
 
 Write-Host "=== Artifacts ==="
 Write-Host "  ZIP : $OutputDir\$zipName"

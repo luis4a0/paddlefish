@@ -97,8 +97,12 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
+          # ctest launches the test executables directly; make the DLLs they
+          # link against (paddlefish.dll, zlib) discoverable on PATH. Without
+          # this, Windows shows a blocking "DLL not found" dialog on each test.
+          $env:PATH = "$PWD\build\src\Release;C:\vcpkg\installed\x64-windows\bin;$env:PATH"
           $vcVars = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find VC\Auxiliary\Build\vcvars64.bat
-          cmd /c "call `"$vcVars`" && ctest --test-dir build -C Release --output-on-failure"
+          cmd /c "call `"$vcVars`" && ctest --test-dir build -C Release --output-on-failure --timeout 180"
 
       - name: Install to staging
         shell: pwsh
