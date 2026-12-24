@@ -123,15 +123,19 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/paddlefish.pc"
 
 # Versioned files for the Windows packaging scripts (packaging/windows/
 # package.ps1 compiles and packs the generated copies). The MSIX identity
-# carries a fourth component, which is always 0.
-set(PADDLEFISH_VERSION_MSIX "${PROJECT_VERSION}.0")
+# carries a fourth component, which is always 0. WIN32 only: the distro
+# source tarballs (Arch, RPM) exclude packaging/ entirely, so an
+# unconditional configure_file would break their builds.
+if(WIN32)
+    set(PADDLEFISH_VERSION_MSIX "${PROJECT_VERSION}.0")
 
-configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/paddlefish-info.cpp.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/packaging/windows/paddlefish-info.cpp"
-    @ONLY)
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/paddlefish-info.cpp.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/packaging/windows/paddlefish-info.cpp"
+        @ONLY)
 
-configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/Package.appxmanifest.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/packaging/windows/Package.appxmanifest"
-    @ONLY)
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/Package.appxmanifest.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/packaging/windows/Package.appxmanifest"
+        @ONLY)
+endif(WIN32)

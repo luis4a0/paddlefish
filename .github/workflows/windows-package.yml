@@ -119,9 +119,10 @@ jobs:
 
       - name: Read version from CMakeLists.txt
         id: version
-        # Single source of truth: the version lives only in
-        # project(paddlefish VERSION ...).
-        run: echo "version=$(sed -n 's/^project(paddlefish VERSION \([0-9.]*\)).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+        # Single source of truth: the version lives only in the
+        # `VERSION x.y.z` line of project(paddlefish ...) — which is
+        # multiline, so match the line itself, not the project() call.
+        run: echo "version=$(sed -n 's/^[[:space:]]*VERSION \([0-9][0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Package (ZIP + MSIX)
         shell: pwsh
