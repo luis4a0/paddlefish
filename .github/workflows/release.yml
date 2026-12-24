@@ -1,0 +1,89 @@
+name: Release
+
+# Builds every distribution package for a version tag and attaches all of
+# them to a draft GitHub Release. Publishing the release is a manual step,
+# so the assets can be reviewed before they go public.
+#
+# The five package workflows are called via `workflow_call` (they no longer
+# trigger on tags themselves, so each package is built exactly once).
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    name: Arch package
+    uses: ./.github/workflows/arch-package.yml
+
+  debian:
+    name: Debian package
+    uses: ./.github/workflows/debian-package.yml
+
+  rpm:
+    name: RPM package
+    uses: ./.github/workflows/rpm-package.yml
+
+  freebsd:
+    name: FreeBSD package
+    uses: ./.github/workflows/freebsd-package.yml
+
+  windows:
+    name: Windows package
+    uses: ./.github/workflows/windows-package.yml
+
+  publish:
+    name: Draft GitHub release
+    needs: [arch, debian, rpm, freebsd, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release notes: the section for this version in CHANGELOG.md,
+          # falling back to GitHub's auto-generated notes when absent.
+          ver="${GITHUB_REF_NAME#v}"
+          notes="$(mktemp)"
+          awk -v heading="## [$ver]" 'index($0, heading) == 1 {p=1; next} /^## \[/ {p=0} p' \
+            CHANGELOG.md > "$notes"
+
+          # Drafts are invisible to `gh release view <tag>`, so list them
+          # instead; this also makes re-runs of this job safe.
+          exists="$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName \
+            --jq "[.[] | select(.tagName == \"$GITHUB_REF_NAME\")] | length")"
+          if [ "$exists" -eq 0 ]; then
+            if [ -s "$notes" ]; then
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --draft --title "Paddlefish $ver" --notes-file "$notes"
+            else
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --draft --title "Paddlefish $ver" --generate-notes
+            fi
+          fi
+
+          count=0
+          while IFS= read -r asset; do
+            gh release upload "$GITHUB_REF_NAME" "$asset" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+            count=$((count + 1))
+          done < <(find artifacts -type f | sort)
+          if [ "$count" -eq 0 ]; then
+            echo "No package artifacts were downloaded" >&2
+            exit 1
+          fi
+          echo "Uploaded $count assets to draft release $GITHUB_REF_NAME"
