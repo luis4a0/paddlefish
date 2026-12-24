@@ -2,6 +2,11 @@
 // Prints version information and exits. Required because an MSIX package must
 // declare at least one Application with an Executable EntryPoint; paddlefish
 // itself is a library with no application binary of its own.
+//
+// This is a configure_file template: the version comes from
+// project(paddlefish VERSION ...) in the top-level CMakeLists.txt, so the
+// package version is never edited by hand. The generated copy lives in the
+// build tree (packaging/windows/paddlefish-info.cpp).
 #include <cstdio>
 #include <cstdlib>
 
@@ -9,7 +14,7 @@ int main(int argc, char** argv)
 {
     (void)argc;
     (void)argv;
-    std::puts("Paddlefish 0.9.14 - lightweight C++ PDF creation library");
+    std::puts("Paddlefish @PROJECT_VERSION@ - lightweight C++ PDF creation library");
     std::puts("https://github.com/luis4a0/paddlefish");
     return EXIT_SUCCESS;
 }

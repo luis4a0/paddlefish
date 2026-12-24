@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# scripts/set-version.sh - keep every Paddlefish version location in sync.
+#
+# CMakeLists.txt is the single source of truth:
+#
+#     project(paddlefish ... VERSION 0.9.14 ...)
+#
+# Everything else follows it:
+#
+#     packaging/arch/PKGBUILD        pkgver=
+#     packaging/rpm/paddlefish.spec  Version: and the top %changelog entry
+#     debian/changelog               the top stanza
+#     freebsd/Makefile               PORTVERSION=
+#     freebsd/pkg-plist              license directory and soname
+#     CHANGELOG.md                   must carry an "## [x.y.z]" section
+#
+# The Windows packaging files are configure_file templates
+# (packaging/windows/*.in) generated from CMakeLists.txt at configure time,
+# so they hold no version of their own.
+#
+# Usage:
+#   scripts/set-version.sh <x.y.z> [-m "summary"]   bump every location
+#   scripts/set-version.sh --check                  fail if any location
+#                                                  differs from CMakeLists.txt
+#   scripts/set-version.sh --selftest               run a bump in a temporary
+#                                                  copy of the repository
+#
+# The FreeBSD port's GH_TAGNAME and distinfo are deliberately not touched:
+# they must point at the published release tag, which does not exist yet when
+# the version is bumped. Update them once the tag is pushed.
+set -euo pipefail
+
+root="${PADDLEFISH_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+die() {
+    echo "set-version.sh: error: $*" >&2
+    exit 1
+}
+
+note() {
+    echo "set-version.sh: $*"
+}
+
+usage() {
+    sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+current_version() {
+    sed -n 's/^[[:space:]]*VERSION \([0-9][0-9.]*\)$/\1/p' \
+        "$root/CMakeLists.txt" | head -n 1
+}
+
+valid_version() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+# sed_inplace <file> <sed expressions...>
+sed_inplace() {
+    local file="$1"
+    shift
+    local tmp
+    tmp="$(mktemp)"
+    sed "$@" "$file" > "$tmp"
+    mv "$tmp" "$file"
+}
+
+# insert_after_line <file> <line-number> <content>
+insert_after_line() {
+    local file="$1" line="$2" content="$3"
+    local tmp
+    tmp="$(mktemp)"
+    awk -v n="$line" -v c="$content" \
+        'NR == n { print; print c; next } { print }' "$file" > "$tmp"
+    mv "$tmp" "$file"
+}
+
+# insert_at_top <file> <content>
+# The content is followed by a blank line, as stanzas are separated by one.
+insert_at_top() {
+    local file="$1" content="$2"
+    local tmp
+    tmp="$(mktemp)"
+    { printf '%s\n\n' "$content"; cat "$file"; } > "$tmp"
+    mv "$tmp" "$file"
+}
+
+# Fails and prints every location that does not carry the CMakeLists.txt
+# version.
+check() {
+    local v got rc=0
+    v="$(current_version)"
+    [ -n "$v" ] || die "cannot read the version from $root/CMakeLists.txt"
+
+    got="$(sed -n 's/^pkgver=\(.*\)$/\1/p' \
+        "$root/packaging/arch/PKGBUILD" | head -n 1)"
+    [ "$got" = "$v" ] || {
+        echo "drift: packaging/arch/PKGBUILD pkgver=$got (expected $v)"
+        rc=1
+    }
+
+    got="$(sed -n 's/^Version:[[:space:]]*\(.*\)$/\1/p' \
+        "$root/packaging/rpm/paddlefish.spec" | head -n 1)"
+    [ "$got" = "$v" ] || {
+        echo "drift: packaging/rpm/paddlefish.spec Version: $got (expected $v)"
+        rc=1
+    }
+
+    got="$(sed -n 's/^\* .* - \([0-9][0-9.]*-[0-9]*\)$/\1/p' \
+        "$root/packaging/rpm/paddlefish.spec" | head -n 1)"
+    [ "${got%%-*}" = "$v" ] || {
+        echo "drift: packaging/rpm/paddlefish.spec %changelog top entry" \
+             "$got (expected $v-*)"
+        rc=1
+    }
+
+    got="$(sed -n 's/^paddlefish (\([^)]*\)).*/\1/p' \
+        "$root/debian/changelog" | head -n 1)"
+    [ "${got%%-*}" = "$v" ] || {
+        echo "drift: debian/changelog top entry $got (expected $v-*)"
+        rc=1
+    }
+
+    got="$(sed -n 's/^PORTVERSION=[[:space:]]*\(.*\)$/\1/p' \
+        "$root/freebsd/Makefile" | head -n 1)"
+    [ "$got" = "$v" ] || {
+        echo "drift: freebsd/Makefile PORTVERSION=$got (expected $v)"
+        rc=1
+    }
+
+    got="$(grep -o 'paddlefish-[0-9][0-9.]*' "$root/freebsd/pkg-plist" \
+        | sort -u | tr '\n' ' ')"
+    [ "$got" = "paddlefish-$v " ] || {
+        echo "drift: freebsd/pkg-plist license directory(s):$got" \
+             "(expected paddlefish-$v)"
+        rc=1
+    }
+
+    # Only the fully versioned file name carries the release version; the
+    # .so.N runtime symlink is major-only and never changes.
+    got="$(grep -o 'libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' \
+        "$root/freebsd/pkg-plist" | sort -u | tr '\n' ' ')"
+    [ "$got" = "libpaddlefish.so.$v " ] || {
+        echo "drift: freebsd/pkg-plist soname(s):$got (expected .so.$v)"
+        rc=1
+    }
+
+    grep -q "^## \[$v\]" "$root/CHANGELOG.md" || {
+        echo "drift: CHANGELOG.md has no '## [$v]' section"
+        rc=1
+    }
+
+    [ "$rc" -eq 0 ] || return 1
+    note "all version locations match CMakeLists.txt ($v)"
+}
+
+# bump <x.y.z> <summary>
+bump() {
+    local new="$1" msg="$2" old line
+    valid_version "$new" || die "version must look like X.Y.Z (got '$new')"
+    old="$(current_version)"
+    [ -n "$old" ] || die "cannot read the version from $root/CMakeLists.txt"
+    [ "$new" != "$old" ] || die "already at $new"
+    grep -q "^## \[$new\]" "$root/CHANGELOG.md" \
+        || die "CHANGELOG.md has no '## [$new]' section; write it first"
+    case "$msg" in
+        *$'\n'*) die "the summary must be a single line" ;;
+    esac
+
+    sed_inplace "$root/CMakeLists.txt" \
+        "s/^\([[:space:]]*VERSION \).*/\1$new/"
+    sed_inplace "$root/packaging/arch/PKGBUILD" "s/^pkgver=.*/pkgver=$new/"
+    sed_inplace "$root/packaging/rpm/paddlefish.spec" \
+        "s/^\(Version:[[:space:]]*\).*/\1$new/"
+    sed_inplace "$root/freebsd/Makefile" \
+        "s/^\(PORTVERSION=[[:space:]]*\).*/\1$new/"
+    sed_inplace "$root/freebsd/pkg-plist" \
+        -e "s/paddlefish-[0-9][0-9.]*/paddlefish-$new/g" \
+        -e "s/libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*/libpaddlefish.so.$new/g"
+
+    # Debian changelog: prepend a stanza with an RFC 5322 date. `date -R`
+    # always yields the correct weekday, which lintian checks.
+    insert_at_top "$root/debian/changelog" \
+        "$(printf 'paddlefish (%s-1) unstable; urgency=medium\n\n  * %s\n\n -- Luis Peñaranda <luis.penaranda@gmx.com>  %s\n' \
+        "$new" "$msg" "$(date -R)")"
+
+    # RPM spec: add a %changelog entry right after the %changelog marker.
+    line="$(grep -n '^%changelog' "$root/packaging/rpm/paddlefish.spec" \
+        | head -n 1 | cut -d: -f1)"
+    [ -n "$line" ] || die "no %changelog in packaging/rpm/paddlefish.spec"
+    insert_after_line "$root/packaging/rpm/paddlefish.spec" "$line" \
+        "$(printf '* %s Luis Peñaranda <luis.penaranda@gmx.com> - %s-1\n- %s' \
+        "$(date '+%a %b %d %Y')" "$new" "$msg")"
+
+    check || die "the bump left inconsistent version locations"
+    note "bumped $old -> $new"
+    note "freebsd/Makefile GH_TAGNAME and distinfo still point at the old"
+    note "commit; update them once the $new release tag is pushed"
+}
+
+# Runs a full bump in a throwaway copy of the repository and fails unless
+# exactly the expected files changed and every location agrees afterwards.
+selftest() {
+    local tmp hashdir changed expected
+    tmp="$(mktemp -d)"
+    hashdir="$(mktemp -d)"
+    # Expand now: both are local to this function, but the trap runs at exit.
+    trap "rm -rf -- '$tmp' '$hashdir'" EXIT
+    note "selftest: copying the repository to $tmp"
+    (cd "$root" && tar -cf - --exclude=.git --exclude=build \
+        --exclude=out --exclude=3rd-party .) | tar -xf - -C "$tmp"
+    printf '\n## [9.9.9] - %s\n\n- Selftest entry.\n\n' "$(date -R)" \
+        >> "$tmp/CHANGELOG.md"
+
+    (cd "$tmp" && find . -type f -exec sha256sum {} + | sort) \
+        > "$hashdir/before"
+
+    PADDLEFISH_ROOT="$tmp" "$root/scripts/set-version.sh" 9.9.9 \
+        -m "Selftest bump."
+    PADDLEFISH_ROOT="$tmp" "$root/scripts/set-version.sh" --check
+
+    (cd "$tmp" && find . -type f -exec sha256sum {} + | sort) \
+        > "$hashdir/after"
+    diff "$hashdir/before" "$hashdir/after" > "$hashdir/diff" || true
+    changed="$(grep -E '^[<>] [0-9a-f]{64}  ' "$hashdir/diff" \
+        | sed -e 's/^[<>] [0-9a-f]\{64\}  //' -e 's|^\./||' | sort -u)"
+    expected="$(printf '%s\n' \
+        CMakeLists.txt \
+        packaging/arch/PKGBUILD \
+        packaging/rpm/paddlefish.spec \
+        debian/changelog \
+        freebsd/Makefile \
+        freebsd/pkg-plist \
+        | sort)"
+    [ "$changed" = "$expected" ] || {
+        echo "set-version.sh: selftest changed unexpected files:" >&2
+        echo "$changed" >&2
+        return 1
+    }
+    note "selftest passed"
+}
+
+case "${1:-}" in
+    --check)
+        check || exit 1
+        ;;
+    --selftest)
+        selftest
+        ;;
+    -h | --help)
+        usage
+        ;;
+    "")
+        usage >&2
+        exit 1
+        ;;
+    *)
+        new="$1"
+        shift
+        msg="Version bump to $new."
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -m | --message)
+                    [ $# -ge 2 ] || die "$1 needs a value"
+                    msg="$2"
+                    shift 2
+                    ;;
+                *)
+                    die "unknown argument: $1"
+                    ;;
+            esac
+        done
+        bump "$new" "$msg"
+        ;;
+esac

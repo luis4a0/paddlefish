@@ -16,14 +16,13 @@ USES=		cmake:insource compiler:c++17-lang pkgconfig
 USE_GITHUB=	yes
 GH_ACCOUNT=	luis4a0
 GH_PROJECT=	paddlefish
-# No release tag exists for 0.9.14 yet, so pin to the commit that carries the
-# version bump plus the changelog. It is content-addressed by SHA, hence
-# stable and reproducible.
-GH_TAGNAME=	59125eaabd1dbcb69bc2d2a676a97743be3804a8
+# The v0.9.14 release tag (points at the commit carrying the version bump).
+# Regenerate distinfo with `make makesum` whenever GH_TAGNAME, GH_TUPLE or
+# PORTVERSION change.
+GH_TAGNAME=	v0.9.14
 # The GitHub tarball does not contain git submodules, so fetch the two vendored
 # libraries at their pinned commits (see .gitmodules) and extract them into
-# 3rd-party/ where the CMake build expects them. Regenerate distinfo with
-# `make makesum` after any change; CI validates the fetch+checksum step.
+# 3rd-party/ where the CMake build expects them.
 GH_TUPLE=	nothings/stb:6b5799bae8a1fe3792691ef4b72ae26434c3e799:stb:3rd-party/stb \
 		googlefonts/opensans:6cbc400d4855abee59d85c4ed871d510399bce7b:opensans:3rd-party/opensans
 
