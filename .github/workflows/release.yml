@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# Serialize attempts for the same tag without ever cancelling a release
+# build mid-flight (a re-run queues behind the original).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   arch:
     name: Arch package

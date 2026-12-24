@@ -25,7 +25,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Literal per-workflow prefix: github.workflow resolves to the caller's
+  # name when this workflow is called from release.yml, which would make
+  # all five package workflows share one group and cancel each other.
+  group: rpm-package-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
