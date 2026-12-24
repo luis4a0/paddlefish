@@ -1,6 +1,6 @@
 # Paddlefish
 
-Paddlefish is a simple, lightweight library to create PDF files. It is
+Paddlefish is a lightweight library to create PDF files. It is
 designed to be as simple as possible. The output PDF contains the header,
 some global objects, the pages with their local objects and one xref table.
 Paddlefish only produces PDF version 1.4.
