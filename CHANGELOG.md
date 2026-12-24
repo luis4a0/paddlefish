@@ -71,10 +71,52 @@ Versioning.
   mapping, character widths and metrics, and font name lookup, backed by the
   vendored STB TrueType library and covered by regression tests.
 
+## [0.9.9] - 2022-05-21
+
+First version recorded in the build system: `CMakeLists.txt` carries
+`project(paddlefish VERSION 0.9.9)`, the shared library soname derives from
+it, and the `version_major()` / `version_minor()` / `version_patchlevel()` /
+`version()` API reports it. This version stayed current until 2026-12-05.
+
+### Added
+- CMake build with library, examples, install target and soname versioning;
+  it replaced the hand-written `Makefile`.
+- Public headers under `include/` with the umbrella header
+  `paddlefish/paddlefish.h`.
+- Version API (`version_major()`, `version_minor()`, `version_patchlevel()`,
+  `version()`).
+- Paddlefish version and platform written to the PDF `/Info` dictionary.
+- Installation of the `resources/` directory.
+- Platform support for Windows, FreeBSD and Clang/C++17 builds.
+
+### Changed
+- Sources relocated to `src/`, public headers to `include/`.
+- Errors are reported by throwing exceptions instead of embedding cryptic
+  messages in the PDF.
+
 ### Fixed
-- Build with current CMake and modern compilers; removed C++20 warnings.
+- Compilation warnings, including C++20 warnings, and builds with current
+  CMake and modern compilers.
 
-## [0.9.0] - 2022-10-01
+## [0.9.0] - [0.9.8] - before 2022-05-21
 
-- Initial public releases. Changes before 0.9.10 are grouped in this entry;
-  earlier detail is available in the git log.
+No tag, GitHub release or version string from these releases survives: the
+repository currently has no releases and no tags, and the earliest available
+clone (2026-03-06) never contained any. This entry therefore groups the
+pre-versioning history still recoverable from git (2020-07-11 to
+2022-05-20).
+
+### Added
+- Initial library core: documents, pages, fonts, images, color spaces,
+  flate compression, content streams and graphics state.
+- Examples: basic, blank page, indexed and pattern images, and libjpeg
+  usage.
+- Hand-written `Makefile` with an `install` target; README and TODO
+  documentation.
+
+### Changed
+- `Tests` renamed to `examples`.
+
+### Removed
+- The `empdfer` example (its functionality lives in the separate empdfer
+  project).
