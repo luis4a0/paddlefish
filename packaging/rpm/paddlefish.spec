@@ -98,7 +98,7 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/paddlefish/resources/
 
 %changelog
-* Wed Dec 24 2026 Luis Peñaranda <luis.penaranda@gmx.com> - 0.9.14-1
+* Thu Dec 24 2026 Luis Peñaranda <luis.penaranda@gmx.com> - 0.9.14-1
 - Sanitizer CI job (ASan/UBSan) covering library, examples and tests.
 - Fix memory leaks in Image destructor and flate inflate/deflate paths.
 * Mon Dec 21 2026 Luis Peñaranda <luis.penaranda@gmx.com> - 0.9.13-1
