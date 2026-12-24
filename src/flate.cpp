@@ -90,13 +90,14 @@ std::string inflate_string(const std::string& deflated,
 
     do{
         z_str.next_out=reinterpret_cast<Bytef*>(out);
-        z_str.avail_out=sizeof(out);
+        z_str.avail_out=times_out_alloc*deflated.size();
         ret_value=inflate(&z_str,0);
         if(retstr.size()<z_str.total_out)
             retstr.append(out,z_str.total_out-retstr.size());
     }while(Z_OK==ret_value);
 
     inflateEnd(&z_str);
+    free(out);
 
     return retstr;
 }
@@ -189,7 +190,7 @@ std::ostream& deflate_buffer_to_stream(std::ostream& out_stream,
 
   do {
     z_str.next_out = reinterpret_cast<Bytef*>(out);
-    z_str.avail_out = sizeof(out);
+    z_str.avail_out = length;
     ret_value = deflate(&z_str, Z_FINISH);
 
     if (total_written<z_str.total_out)
@@ -200,6 +201,7 @@ std::ostream& deflate_buffer_to_stream(std::ostream& out_stream,
   } while (Z_OK == ret_value);
 
   deflateEnd(&z_str);
+  free(out);
 
   return out_stream;
 }

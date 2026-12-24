@@ -130,14 +130,7 @@ jobs:
 
       - name: Test
         shell: bash
-        run: |
-          if [[ "${{ matrix.name }}" == "linux-gcc-sanitizer" ]]; then
-            # Exclude install_tree_consumer under sanitizer (the consumer build
-            # lacks the sanitizer link flags in its external standalone project).
-            ctest --test-dir build -C Release --output-on-failure -j 4 -E install_tree_consumer
-          else
-            ctest --test-dir build -C Release --output-on-failure -j 4
-          fi
+        run: ctest --test-dir build -C Release --output-on-failure -j 4
 
   freebsd:
     name: freebsd-clang-stb

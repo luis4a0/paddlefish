@@ -47,6 +47,15 @@ if(PADDLEFISH_TOOLCHAIN_FILE)
   list(APPEND _configure_args
       "-DCMAKE_TOOLCHAIN_FILE=${PADDLEFISH_TOOLCHAIN_FILE}")
 endif()
+if(PADDLEFISH_CXX_FLAGS)
+  # Forward compiler flags (e.g. -fsanitize=address,undefined) so a consumer
+  # of an instrumented build links and runs correctly. Empty in normal builds.
+  list(APPEND _configure_args "-DCMAKE_CXX_FLAGS=${PADDLEFISH_CXX_FLAGS}")
+endif()
+if(PADDLEFISH_EXE_LINKER_FLAGS)
+  list(APPEND _configure_args
+      "-DCMAKE_EXE_LINKER_FLAGS=${PADDLEFISH_EXE_LINKER_FLAGS}")
+endif()
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" ${_configure_args}
