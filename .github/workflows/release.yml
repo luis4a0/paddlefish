@@ -83,11 +83,17 @@ jobs:
           fi
 
           count=0
+          # Only installable package formats: artifacts may also contain
+          # staging trees or build metadata (*.changes, *.buildinfo),
+          # neither of which belongs in a release.
           while IFS= read -r asset; do
             gh release upload "$GITHUB_REF_NAME" "$asset" \
               --clobber --repo "$GITHUB_REPOSITORY"
             count=$((count + 1))
-          done < <(find artifacts -type f | sort)
+          done < <(find artifacts -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.pkg.tar.*' \
+               -o -name '*.tar.gz' -o -name '*.zip' -o -name '*.msix' \) \
+            | sort)
           if [ "$count" -eq 0 ]; then
             echo "No package artifacts were downloaded" >&2
             exit 1

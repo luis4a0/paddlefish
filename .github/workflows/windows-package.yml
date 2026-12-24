@@ -125,5 +125,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: paddlefish-windows-${{ matrix.arch }}
-          path: artifacts/*
+          # Explicit file globs: `artifacts/*` would also match the
+          # msix-staging directory and upload the whole staging tree.
+          path: |
+            artifacts/*.zip
+            artifacts/*.msix
           if-no-files-found: error
