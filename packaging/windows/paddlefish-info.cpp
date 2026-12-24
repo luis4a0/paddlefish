@@ -9,7 +9,7 @@ int main(int argc, char** argv)
 {
     (void)argc;
     (void)argv;
-    std::puts("Paddlefish 0.9.13 - lightweight C++ PDF creation library");
+    std::puts("Paddlefish 0.9.14 - lightweight C++ PDF creation library");
     std::puts("https://github.com/luis4a0/paddlefish");
     return EXIT_SUCCESS;
 }

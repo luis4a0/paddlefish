@@ -7,6 +7,21 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.9.14] - 2026-12-24
+
+### Added
+- Distribution packaging: Debian, RPM, Arch, FreeBSD and Windows (ZIP + MSIX)
+  packages built in CI (PRs #3-#7).
+- Community files: bug/feature issue templates, `CONTRIBUTING.md`,
+  `SECURITY.md` (PR #8).
+- Sanitizer CI job (ASan/UBSan) covering the library, examples, tests and the
+  install-tree consumer (PR #9).
+
+### Fixed
+- Memory leak in the `Image` destructor (PR #9).
+- Memory leaks in `flate` `inflate_string` and `deflate_buffer_to_stream`
+  (PR #9).
+
 ## [0.9.13] - 2026-12-21
 
 ### Added

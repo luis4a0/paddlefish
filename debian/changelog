@@ -1,3 +1,10 @@
+paddlefish (0.9.14-1) unstable; urgency=medium
+
+  * Sanitizer CI job (ASan/UBSan) covering library, examples and tests.
+  * Fix memory leaks in Image destructor and flate inflate/deflate paths.
+
+ -- Luis Peñaranda <luis.penaranda@gmx.com>  Wed, 24 Dec 2026 12:00:00 +0100
+
 paddlefish (0.9.13-1) unstable; urgency=medium
 
   * Initial Debian packaging.

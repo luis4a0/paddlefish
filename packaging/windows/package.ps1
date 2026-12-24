@@ -7,7 +7,7 @@
 # Parameters:
 #   StagingDir   - directory containing cmake --install output
 #   OutputDir    - directory where the artifacts are written
-#   Version      - package version (0.9.13)
+#   Version      - package version (0.9.14)
 #   Arch         - target architecture (x64)
 #
 # Requires: cl.exe (MSVC), makeappx.exe (Windows SDK), both available on

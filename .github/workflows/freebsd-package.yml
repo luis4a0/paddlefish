@@ -101,7 +101,7 @@ jobs:
             # extract with `tar xf -C /` as root). `pkg create` is not
             # reliable in the FreeBSD VM CI environment (manifest handling,
             # root requirements), so tar is the portable choice here.
-            tar czf "artifacts/paddlefish-0.9.13-freebsd-15-${{ matrix.arch }}.tar.gz" -C stage .
+            tar czf "artifacts/paddlefish-0.9.14-freebsd-15-${{ matrix.arch }}.tar.gz" -C stage .
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

@@ -5,7 +5,7 @@
 
   <Identity Name="LuisPenaranda.Paddlefish"
             Publisher="CN=Luis Peñaranda"
-            Version="0.9.13.0"
+            Version="0.9.14.0"
             ProcessorArchitecture="x64" />
 
   <Properties>

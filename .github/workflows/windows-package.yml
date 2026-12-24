@@ -116,7 +116,7 @@ jobs:
 
       - name: Package (ZIP + MSIX)
         shell: pwsh
-        run: ./packaging/windows/package.ps1 -StagingDir staging -OutputDir artifacts -Version 0.9.13 -Arch ${{ matrix.arch }}
+        run: ./packaging/windows/package.ps1 -StagingDir staging -OutputDir artifacts -Version 0.9.14 -Arch ${{ matrix.arch }}
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
