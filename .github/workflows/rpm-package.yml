@@ -2,9 +2,9 @@ name: RPM package
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, main]
   push:
-    branches: [master]
+    branches: [master, main]
   workflow_call:
   workflow_dispatch:
     inputs:
