@@ -3,7 +3,7 @@
 #
 # CMakeLists.txt is the single source of truth:
 #
-#     project(paddlefish ... VERSION 0.9.14 ...)
+#     project(paddlefish ... VERSION x.y.z ...)
 #
 # Everything else follows it:
 #
@@ -135,8 +135,7 @@ check() {
         rc=1
     }
 
-    # Only the fully versioned file name carries the release version; the
-    # .so.N runtime symlink is major-only and never changes.
+    # Only the fully versioned file name carries the release version.
     got="$(grep -o 'libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' \
         "$root/freebsd/pkg-plist" | sort -u | tr '\n' ' ')"
     [ "$got" = "libpaddlefish.so.$v " ] || {
@@ -144,8 +143,26 @@ check() {
         rc=1
     }
 
+    # The runtime symlink carries only the major version, so a major bump
+    # must move it as well.
+    got="$(grep -o 'libpaddlefish\.so\.[0-9][0-9]*$' \
+        "$root/freebsd/pkg-plist" | sort -u | tr '\n' ' ')"
+    [ "$got" = "libpaddlefish.so.${v%%.*} " ] || {
+        echo "drift: freebsd/pkg-plist major soname:$got" \
+             "(expected libpaddlefish.so.${v%%.*})"
+        rc=1
+    }
+
     grep -q "^## \[$v\]" "$root/CHANGELOG.md" || {
         echo "drift: CHANGELOG.md has no '## [$v]' section"
+        rc=1
+    }
+
+    # The generated package version file must keep tracking the project
+    # version; a bump must never replace it with a literal.
+    grep -q '^[[:space:]]*VERSION \${PROJECT_VERSION}$' "$root/CMakeLists.txt" || {
+        echo "drift: CMakeLists.txt version file no longer uses" \
+             "\${PROJECT_VERSION}"
         rc=1
     }
 
@@ -167,7 +184,7 @@ bump() {
     esac
 
     sed_inplace "$root/CMakeLists.txt" \
-        "s/^\([[:space:]]*VERSION \).*/\1$new/"
+        "s/^\([[:space:]]*VERSION \)[0-9][0-9.]*$/\1$new/"
     sed_inplace "$root/packaging/arch/PKGBUILD" "s/^pkgver=.*/pkgver=$new/"
     sed_inplace "$root/packaging/rpm/paddlefish.spec" \
         "s/^\(Version:[[:space:]]*\).*/\1$new/"
@@ -175,7 +192,8 @@ bump() {
         "s/^\(PORTVERSION=[[:space:]]*\).*/\1$new/"
     sed_inplace "$root/freebsd/pkg-plist" \
         -e "s/paddlefish-[0-9][0-9.]*/paddlefish-$new/g" \
-        -e "s/libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*/libpaddlefish.so.$new/g"
+        -e "s/libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*/libpaddlefish.so.$new/g" \
+        -e "s/\(libpaddlefish\.so\.\)[0-9][0-9]*$/\1${new%%.*}/"
 
     # Debian changelog: prepend a stanza with an RFC 5322 date. `date -R`
     # always yields the correct weekday, which lintian checks.
