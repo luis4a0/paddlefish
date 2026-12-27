@@ -132,10 +132,11 @@ jobs:
         run: |
           # namcap reports problems as `E:` lines; print the whole report
           # (errors, warnings and info) and fail on errors. The unversioned
-          # development symlink lives in `paddlefish` while its target
-          # libpaddlefish.so.0 lives in `libpaddlefish` (the same split as
-          # the Debian packages); the strict versioned depends makes it
-          # resolve after installation, which the next step verifies.
+          # development symlink lives in `paddlefish` while its versioned
+          # target lives in `libpaddlefish` (the same split as the Debian
+          # packages); the strict versioned depends makes it resolve after
+          # installation, which the next step verifies. The filter ignores
+          # the soname number so it keeps working across major bumps.
           status=0
           for pkg in packaging/arch/*.pkg.tar.*; do
             if [ ! -e "$pkg" ]; then
@@ -146,7 +147,7 @@ jobs:
             output=$(namcap "$pkg" 2>&1) || true
             printf '%s\n' "$output"
             errors=$(printf '%s\n' "$output" | grep '^E: ' |
-              grep -v 'points to non-existing libpaddlefish.so.0' || true)
+              grep -v 'points to non-existing libpaddlefish\.so\.' || true)
             if [ -n "$errors" ]; then
               status=1
             fi

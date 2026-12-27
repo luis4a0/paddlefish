@@ -1,5 +1,5 @@
 Name:           paddlefish
-Version:        0.9.14
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Lightweight C++ library for creating PDF files
 
@@ -87,7 +87,10 @@ DESTDIR=%{buildroot} cmake --install build
 # The shared library embeds the vendored STB headers (MIT); the Open Sans
 # font (OFL-1.1) ships as test/example data in the source package.
 %license LICENSE stb-MIT-LICENSE opensans-OFL-LICENSE.txt
-%{_libdir}/libpaddlefish.so.0*
+# The versioned soname files (libpaddlefish.so.N and the fully versioned
+# target) belong here; the bare development symlink is owned by -devel, so
+# the glob must not match it.
+%{_libdir}/libpaddlefish.so.*
 
 %files devel
 %license LICENSE
@@ -98,6 +101,8 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/paddlefish/resources/
 
 %changelog
+* Sun Dec 27 2026 Luis Peñaranda <luis.penaranda@gmx.com> - 1.0.0-1
+- First stable release; relicense to LGPL-2.1-or-later.
 * Thu Dec 24 2026 Luis Peñaranda <luis.penaranda@gmx.com> - 0.9.14-1
 - Sanitizer CI job (ASan/UBSan) covering library, examples and tests.
 - Fix memory leaks in Image destructor and flate inflate/deflate paths.

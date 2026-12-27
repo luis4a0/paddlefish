@@ -3,13 +3,14 @@
 #
 # CMakeLists.txt is the single source of truth:
 #
-#     project(paddlefish ... VERSION 0.9.14 ...)
+#     project(paddlefish ... VERSION x.y.z ...)
 #
 # Everything else follows it:
 #
 #     packaging/arch/PKGBUILD        pkgver=
 #     packaging/rpm/paddlefish.spec  Version: and the top %changelog entry
 #     debian/changelog               the top stanza
+#     debian/control                 runtime package name (follows the soname)
 #     freebsd/Makefile               PORTVERSION=
 #     freebsd/pkg-plist              license directory and soname
 #     CHANGELOG.md                   must carry an "## [x.y.z]" section
@@ -135,8 +136,7 @@ check() {
         rc=1
     }
 
-    # Only the fully versioned file name carries the release version; the
-    # .so.N runtime symlink is major-only and never changes.
+    # Only the fully versioned file name carries the release version.
     got="$(grep -o 'libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' \
         "$root/freebsd/pkg-plist" | sort -u | tr '\n' ' ')"
     [ "$got" = "libpaddlefish.so.$v " ] || {
@@ -144,8 +144,40 @@ check() {
         rc=1
     }
 
+    # The runtime symlink carries only the major version, so a major bump
+    # must move it as well.
+    got="$(grep -o 'libpaddlefish\.so\.[0-9][0-9]*$' \
+        "$root/freebsd/pkg-plist" | sort -u | tr '\n' ' ')"
+    [ "$got" = "libpaddlefish.so.${v%%.*} " ] || {
+        echo "drift: freebsd/pkg-plist major soname:$got" \
+             "(expected libpaddlefish.so.${v%%.*})"
+        rc=1
+    }
+
+    # The Debian runtime package name and its install file carry the
+    # soname as well.
+    got="$(grep -o '^Package: libpaddlefish[0-9][0-9]*$' "$root/debian/control" \
+        | sed 's/^Package: //' | tr '\n' ' ')"
+    [ "$got" = "libpaddlefish${v%%.*} " ] || {
+        echo "drift: debian/control runtime package:$got" \
+             "(expected libpaddlefish${v%%.*})"
+        rc=1
+    }
+    [ -f "$root/debian/libpaddlefish${v%%.*}.install" ] || {
+        echo "drift: debian/libpaddlefish${v%%.*}.install is missing"
+        rc=1
+    }
+
     grep -q "^## \[$v\]" "$root/CHANGELOG.md" || {
         echo "drift: CHANGELOG.md has no '## [$v]' section"
+        rc=1
+    }
+
+    # The generated package version file must keep tracking the project
+    # version; a bump must never replace it with a literal.
+    grep -q '^[[:space:]]*VERSION \${PROJECT_VERSION}$' "$root/CMakeLists.txt" || {
+        echo "drift: CMakeLists.txt version file no longer uses" \
+             "\${PROJECT_VERSION}"
         rc=1
     }
 
@@ -155,11 +187,13 @@ check() {
 
 # bump <x.y.z> <summary>
 bump() {
-    local new="$1" msg="$2" old line
+    local new="$1" msg="$2" old oldmajor newmajor line
     valid_version "$new" || die "version must look like X.Y.Z (got '$new')"
     old="$(current_version)"
     [ -n "$old" ] || die "cannot read the version from $root/CMakeLists.txt"
     [ "$new" != "$old" ] || die "already at $new"
+    oldmajor="${old%%.*}"
+    newmajor="${new%%.*}"
     grep -q "^## \[$new\]" "$root/CHANGELOG.md" \
         || die "CHANGELOG.md has no '## [$new]' section; write it first"
     case "$msg" in
@@ -167,7 +201,7 @@ bump() {
     esac
 
     sed_inplace "$root/CMakeLists.txt" \
-        "s/^\([[:space:]]*VERSION \).*/\1$new/"
+        "s/^\([[:space:]]*VERSION \)[0-9][0-9.]*$/\1$new/"
     sed_inplace "$root/packaging/arch/PKGBUILD" "s/^pkgver=.*/pkgver=$new/"
     sed_inplace "$root/packaging/rpm/paddlefish.spec" \
         "s/^\(Version:[[:space:]]*\).*/\1$new/"
@@ -175,7 +209,18 @@ bump() {
         "s/^\(PORTVERSION=[[:space:]]*\).*/\1$new/"
     sed_inplace "$root/freebsd/pkg-plist" \
         -e "s/paddlefish-[0-9][0-9.]*/paddlefish-$new/g" \
-        -e "s/libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*/libpaddlefish.so.$new/g"
+        -e "s/libpaddlefish\.so\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*/libpaddlefish.so.$new/g" \
+        -e "s/\(libpaddlefish\.so\.\)[0-9][0-9]*$/\1${new%%.*}/"
+
+    # The Debian runtime package name carries the soname, so it moves only
+    # on a major bump, together with its .install file.
+    sed_inplace "$root/debian/control" \
+        "s/libpaddlefish[0-9][0-9]*/libpaddlefish$newmajor/g"
+    if [ "$oldmajor" != "$newmajor" ] &&
+        [ -f "$root/debian/libpaddlefish$oldmajor.install" ]; then
+        mv "$root/debian/libpaddlefish$oldmajor.install" \
+           "$root/debian/libpaddlefish$newmajor.install"
+    fi
 
     # Debian changelog: prepend a stanza with an RFC 5322 date. `date -R`
     # always yields the correct weekday, which lintian checks.
@@ -200,7 +245,7 @@ bump() {
 # Runs a full bump in a throwaway copy of the repository and fails unless
 # exactly the expected files changed and every location agrees afterwards.
 selftest() {
-    local tmp hashdir changed expected
+    local tmp hashdir changed expected old
     tmp="$(mktemp -d)"
     hashdir="$(mktemp -d)"
     # Expand now: both are local to this function, but the trap runs at exit.
@@ -214,6 +259,7 @@ selftest() {
     (cd "$tmp" && find . -type f -exec sha256sum {} + | sort) \
         > "$hashdir/before"
 
+    old="$(current_version)"
     PADDLEFISH_ROOT="$tmp" "$root/scripts/set-version.sh" 9.9.9 \
         -m "Selftest bump."
     PADDLEFISH_ROOT="$tmp" "$root/scripts/set-version.sh" --check
@@ -231,6 +277,14 @@ selftest() {
         freebsd/Makefile \
         freebsd/pkg-plist \
         | sort)"
+    # A bump across majors also rewrites the Debian runtime package name
+    # and renames its .install file (the selftest target major is 9).
+    if [ "${old%%.*}" != 9 ]; then
+        expected="$(printf '%s\n' "$expected" \
+            debian/control \
+            "debian/libpaddlefish${old%%.*}.install" \
+            debian/libpaddlefish9.install | sort)"
+    fi
     [ "$changed" = "$expected" ] || {
         echo "set-version.sh: selftest changed unexpected files:" >&2
         echo "$changed" >&2

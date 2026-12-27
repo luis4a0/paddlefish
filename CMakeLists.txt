@@ -19,7 +19,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(paddlefish
         DESCRIPTION "PDF creation library"
-        VERSION 0.9.14
+        VERSION 1.0.0
         LANGUAGES CXX)
 
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)

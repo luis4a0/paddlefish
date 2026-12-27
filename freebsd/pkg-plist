@@ -1,8 +1,8 @@
 @comment $FreeBSD: head/print/paddlefish/pkg-plist $
 
-share/licenses/paddlefish-0.9.14/catalog.mk
-share/licenses/paddlefish-0.9.14/LICENSE
-share/licenses/paddlefish-0.9.14/LGPL21+
+share/licenses/paddlefish-1.0.0/catalog.mk
+share/licenses/paddlefish-1.0.0/LICENSE
+share/licenses/paddlefish-1.0.0/LGPL21+
 include/paddlefish/cid_to_gid.h
 include/paddlefish/color_profile.h
 include/paddlefish/colorspace_properties.h
@@ -25,8 +25,8 @@ include/paddlefish/text_state.h
 include/paddlefish/truetype.h
 include/paddlefish/util.h
 include/paddlefish/version.h
-lib/libpaddlefish.so.0
-lib/libpaddlefish.so.0.9.14
+lib/libpaddlefish.so.1
+lib/libpaddlefish.so.1.0.0
 lib/libpaddlefish.so
 lib/cmake/paddlefish/paddlefishConfig.cmake
 lib/cmake/paddlefish/paddlefishConfigVersion.cmake
