@@ -87,7 +87,10 @@ DESTDIR=%{buildroot} cmake --install build
 # The shared library embeds the vendored STB headers (MIT); the Open Sans
 # font (OFL-1.1) ships as test/example data in the source package.
 %license LICENSE stb-MIT-LICENSE opensans-OFL-LICENSE.txt
-%{_libdir}/libpaddlefish.so.0*
+# The versioned soname files (libpaddlefish.so.N and the fully versioned
+# target) belong here; the bare development symlink is owned by -devel, so
+# the glob must not match it.
+%{_libdir}/libpaddlefish.so.*
 
 %files devel
 %license LICENSE
