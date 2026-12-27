@@ -3,7 +3,7 @@ Version:        0.9.14
 Release:        1%{?dist}
 Summary:        Lightweight C++ library for creating PDF files
 
-License:        GPL-3.0-or-later AND MIT AND OFL-1.1
+License:        LGPL-2.1-or-later AND MIT AND OFL-1.1
 URL:            https://github.com/luis4a0/paddlefish
 Source0:        %{name}-%{version}.tar.gz
 
@@ -43,7 +43,7 @@ metadata and resources needed to build programs that use Paddlefish.
 %prep
 %autosetup
 # The STB and Open Sans license texts both need an unambiguous file name so
-# that they can be shipped in the license directory next to the main GPL
+# that they can be shipped in the license directory next to the main LGPL
 # text (both files are called LICENSE in the source tree).
 cp 3rd-party/stb/LICENSE stb-MIT-LICENSE
 cp 3rd-party/opensans/OFL.txt opensans-OFL-LICENSE.txt

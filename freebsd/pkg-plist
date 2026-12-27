@@ -2,7 +2,7 @@
 
 share/licenses/paddlefish-0.9.14/catalog.mk
 share/licenses/paddlefish-0.9.14/LICENSE
-share/licenses/paddlefish-0.9.14/GPLv3+
+share/licenses/paddlefish-0.9.14/LGPL21+
 include/paddlefish/cid_to_gid.h
 include/paddlefish/color_profile.h
 include/paddlefish/colorspace_properties.h

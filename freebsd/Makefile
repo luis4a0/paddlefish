@@ -9,7 +9,7 @@ MAINTAINER=	luis.penaranda@gmx.com
 COMMENT=	Lightweight C++ library for creating PDF files
 WWW=		https://github.com/luis4a0/paddlefish
 
-LICENSE=	GPLv3+
+LICENSE=	LGPL21+
 LICENSE_FILE=	${WRKSRC}/LICENSE
 
 USES=		cmake:insource compiler:c++17-lang pkgconfig

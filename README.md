@@ -46,10 +46,12 @@ how the library works.
 
 ## License
 
-Paddlefish is licensed under the GNU General Public License v3.0 or later
-(see [LICENSE](LICENSE)). Bundled third-party components are described in
-[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES): STB (MIT/public-domain) and the
-Open Sans test font (SIL Open Font License 1.1).
+Paddlefish is licensed under the GNU Lesser General Public License v2.1 or
+later (see [LICENSE](LICENSE)). You may link it into applications under any
+terms, including proprietary ones; if you modify or redistribute Paddlefish
+itself, your changes must remain under this license. Bundled third-party
+components are described in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES): STB
+(MIT/public-domain) and the Open Sans test font (SIL Open Font License 1.1).
 
 ## Output file structure
 
