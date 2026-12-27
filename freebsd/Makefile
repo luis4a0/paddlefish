@@ -16,10 +16,10 @@ USES=		cmake:insource compiler:c++17-lang pkgconfig
 USE_GITHUB=	yes
 GH_ACCOUNT=	luis4a0
 GH_PROJECT=	paddlefish
-# The v0.9.14 release tag (points at the commit carrying the version bump).
+# The v1.0.0 release tag (points at the commit carrying the version bump).
 # Regenerate distinfo with `make makesum` whenever GH_TAGNAME, GH_TUPLE or
 # PORTVERSION change.
-GH_TAGNAME=	v0.9.14
+GH_TAGNAME=	v1.0.0
 # The GitHub tarball does not contain git submodules, so fetch the two vendored
 # libraries at their pinned commits (see .gitmodules) and extract them into
 # 3rd-party/ where the CMake build expects them.
