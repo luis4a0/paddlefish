@@ -1,7 +1,7 @@
 # $FreeBSD: head/print/paddlefish/Makefile $
 
 PORTNAME=	paddlefish
-PORTVERSION=	0.9.14
+PORTVERSION=	1.0.0
 CATEGORIES=	print
 MASTER_SITES=	GH
 

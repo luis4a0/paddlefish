@@ -7,12 +7,27 @@ Versioning.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
+First stable release: the public API is considered stable, and breaking
+changes will increment the major version from here on.
+
 ### Changed
-- Relicensed from GPL-3.0-or-later to LGPL-2.1-or-later: applications may
-  now link Paddlefish under any terms, including proprietary ones, while
-  modifications to the library itself must remain under this license.
-  Earlier release tags still carry the GPL-3.0-or-later headers they were
-  created with.
+- Relicensed from GPL-3.0-or-later to LGPL-2.1-or-later (PR #11):
+  applications may now link Paddlefish under any terms, including
+  proprietary ones, while modifications to the library itself must remain
+  under this license. Earlier release tags still carry the
+  GPL-3.0-or-later headers they were created with.
+- CMakeLists.txt is the single source of truth for the version;
+  scripts/set-version.sh keeps the Debian, RPM, Arch and FreeBSD packaging
+  in sync.
+- The default branch is now `main` instead of `master`.
+- Releases upload only installable package files.
+
+### Fixed
+- Windows package build: version extraction runs under bash, so the ZIP
+  and MSIX packages carry the right version.
+- Packaging builds broken by the version templates.
 
 ## [0.9.14] - 2026-12-24
 
