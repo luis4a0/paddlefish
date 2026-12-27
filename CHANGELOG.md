@@ -7,6 +7,13 @@ Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Relicensed from GPL-3.0-or-later to LGPL-2.1-or-later: applications may
+  now link Paddlefish under any terms, including proprietary ones, while
+  modifications to the library itself must remain under this license.
+  Earlier release tags still carry the GPL-3.0-or-later headers they were
+  created with.
+
 ## [0.9.14] - 2026-12-24
 
 ### Added

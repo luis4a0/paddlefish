@@ -2,8 +2,8 @@ Third-party notices
 ===================
 
 This file lists third-party software bundled in the Paddlefish source tree.
-Paddlefish itself is licensed under the GNU General Public License v3.0 or
-later (see LICENSE).
+Paddlefish itself is licensed under the GNU Lesser General Public License
+v2.1 or later (see LICENSE).
 
 STB libraries (stb_image.h, stb_truetype.h)
 -------------------------------------------
