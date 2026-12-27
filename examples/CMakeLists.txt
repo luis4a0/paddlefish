@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(paddlefish_examples LANGUAGES CXX)
 
-set(EXAMPLES basic blank indexed pattern)
+set(EXAMPLES basic blank indexed invoice pattern)
 
 if (PADDLEFISH_USE_STB_IMAGE)
     list(APPEND EXAMPLES jpeg)
@@ -22,6 +22,17 @@ foreach(EXAMPLE IN LISTS EXAMPLES)
                               "${CMAKE_INSTALL_PREFIX}/lib")
     endif(NOT WIN32)
 endforeach()
+
+# Run the invoice example and check the markers that make it interesting:
+# both pages, the COPY watermark and the transparency of its graphics
+# state. Only registered when testing is enabled at the top level.
+if(PADDLEFISH_BUILD_TESTS)
+    add_test(NAME invoice
+             COMMAND ${CMAKE_COMMAND}
+                     "-DINVOICE_BIN=$<TARGET_FILE:invoice>"
+                     "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invoice.cmake)
+endif(PADDLEFISH_BUILD_TESTS)
 
 if (PADDLEFISH_USE_STB_TRUETYPE)
     set(PADDLEFISH_EXAMPLE_FONT
