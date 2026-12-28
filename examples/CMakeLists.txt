@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(paddlefish_examples LANGUAGES CXX)
 
-set(EXAMPLES basic blank indexed invoice pattern)
+set(EXAMPLES basic blank indexed invoice labels pattern)
 
 if (PADDLEFISH_USE_STB_IMAGE)
     list(APPEND EXAMPLES jpeg)
@@ -32,6 +32,12 @@ if(PADDLEFISH_BUILD_TESTS)
                      "-DINVOICE_BIN=$<TARGET_FILE:invoice>"
                      "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invoice.cmake)
+
+    add_test(NAME labels
+             COMMAND ${CMAKE_COMMAND}
+                     "-DLABELS_BIN=$<TARGET_FILE:labels>"
+                     "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check_labels.cmake)
 endif(PADDLEFISH_BUILD_TESTS)
 
 if (PADDLEFISH_USE_STB_TRUETYPE)
