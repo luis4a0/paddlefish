@@ -100,6 +100,23 @@ bool write_bytes(const std::filesystem::path &path,
   return static_cast<bool>(output);
 }
 
+// Big-endian readers for the sfnt table directory. The callers make sure
+// that the four bytes starting at the given offset are inside the buffer.
+uint16_t read_u16(const std::string &data, size_t offset)
+{
+  return static_cast<uint16_t>(
+    (static_cast<uint16_t>(static_cast<unsigned char>(data[offset])) << 8) |
+    static_cast<unsigned char>(data[offset + 1]));
+}
+
+uint32_t read_u32(const std::string &data, size_t offset)
+{
+  return (static_cast<uint32_t>(static_cast<unsigned char>(data[offset])) << 24) |
+         (static_cast<uint32_t>(static_cast<unsigned char>(data[offset + 1])) << 16) |
+         (static_cast<uint32_t>(static_cast<unsigned char>(data[offset + 2])) << 8) |
+         static_cast<uint32_t>(static_cast<unsigned char>(data[offset + 3]));
+}
+
 } // namespace
 
 int main()
@@ -280,6 +297,70 @@ int main()
       return fail("Subset program is empty");
     if (subset.size() >= program.size())
       return fail("Subset program was not smaller than original");
+
+    // The directory must declare the real length of every table. The writer
+    // pads each table to a 4-byte boundary so that the offsets stay aligned,
+    // but that padding is not part of the table: readers that trust the
+    // declared length, such as Ghostscript, reject a loca table that looks
+    // longer than (numGlyphs + 1) * entry size.
+    if (subset.size() < 12)
+      return fail("Subset font is too small for a table directory");
+    const uint16_t table_count = read_u16(subset, 4);
+    if (table_count == 0 ||
+        12u + 16u * static_cast<size_t>(table_count) > subset.size())
+      return fail("Subset font has an invalid table count");
+
+    size_t loca_length = 0;
+    size_t head_offset = 0, head_length = 0;
+    size_t maxp_offset = 0, maxp_length = 0;
+    for (uint16_t i = 0; i < table_count; ++i)
+    {
+      const size_t record = 12 + 16u * static_cast<size_t>(i);
+      const uint32_t offset = read_u32(subset, record + 8);
+      const uint32_t length = read_u32(subset, record + 12);
+      if ((offset % 4) != 0)
+        return fail("A subset table is not 4-byte aligned");
+      if (length == 0 || offset > subset.size() ||
+          length > subset.size() - offset)
+        return fail("A subset table length exceeds the font");
+      // The bytes up to the next 4-byte boundary are padding and must be
+      // zero, otherwise the declared length would be lying in the other
+      // direction.
+      const size_t padded = (static_cast<size_t>(offset) + length + 3) &
+                            ~static_cast<size_t>(3);
+      for (size_t p = static_cast<size_t>(offset) + length;
+           p < padded && p < subset.size(); ++p)
+        if (subset[p] != '\0')
+          return fail("A subset table is followed by non-zero padding");
+
+      const std::string tag = subset.substr(record, 4);
+      if (tag == "loca")
+      {
+        loca_length = length;
+      }
+      else if (tag == "head")
+      {
+        head_offset = offset;
+        head_length = length;
+      }
+      else if (tag == "maxp")
+      {
+        maxp_offset = offset;
+        maxp_length = length;
+      }
+    }
+
+    if (loca_length == 0 || head_length < 54 || maxp_length < 6)
+      return fail("The subset font lost a required table");
+
+    const uint16_t num_glyphs = read_u16(subset, maxp_offset + 4);
+    const uint16_t loc_format = read_u16(subset, head_offset + 50);
+    if (loc_format > 1)
+      return fail("The subset font has an invalid indexToLocFormat");
+    const size_t expected_loca =
+      (static_cast<size_t>(num_glyphs) + 1) * (loc_format ? 4u : 2u);
+    if (loca_length != expected_loca)
+      return fail("The subset loca table has the wrong length");
 
     const std::filesystem::path subset_path =
       std::filesystem::temp_directory_path() / "paddlefish-subset-font.ttf";
