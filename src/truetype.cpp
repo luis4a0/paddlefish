@@ -1464,7 +1464,6 @@ std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint1
     else
       append_u32(loca, offsets[i]);
   }
-  pad4(loca);
 
   std::string hmtx;
   for (size_t i = 0; i < glyph_list.size(); ++i)
@@ -1489,26 +1488,22 @@ std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint1
     append_u16(hmtx, advance);
     append_i16(hmtx, lsb);
   }
-  pad4(hmtx);
 
   std::string hhea(reinterpret_cast<const char *>(data + tables.hhea.offset), tables.hhea.length);
   if (hhea.size() < 36) throw std::runtime_error("Invalid hhea table");
   hhea[34] = static_cast<char>((new_glyph_count >> 8) & 0xff);
   hhea[35] = static_cast<char>(new_glyph_count & 0xff);
-  pad4(hhea);
 
   std::string maxp(reinterpret_cast<const char *>(data + tables.maxp.offset), tables.maxp.length);
   if (maxp.size() < 6) throw std::runtime_error("Invalid maxp table");
   maxp[4] = static_cast<char>((new_glyph_count >> 8) & 0xff);
   maxp[5] = static_cast<char>(new_glyph_count & 0xff);
-  pad4(maxp);
 
   std::string head(reinterpret_cast<const char *>(data + tables.head.offset), tables.head.length);
   if (head.size() < 54) throw std::runtime_error("Invalid head table");
   head[8] = head[9] = head[10] = head[11] = 0;
   head[50] = static_cast<char>((new_index_to_loc_format >> 8) & 0xff);
   head[51] = static_cast<char>(new_index_to_loc_format & 0xff);
-  pad4(head);
 
   std::vector<uint16_t> cmap_cps;
   std::vector<uint16_t> cmap_gids;
@@ -1576,10 +1571,20 @@ std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint1
   append_u16(cmap, 1);
   append_u32(cmap, 12);
   cmap += cmap_sub;
-  pad4(cmap);
 
-  struct OutTable { uint32_t tag; std::string data; };
+  struct OutTable { uint32_t tag; std::string data; uint32_t length; };
   std::vector<OutTable> out;
+  // Appends a table to the directory remembering its real length. The bytes
+  // are padded to a 4-byte boundary so that the table offsets stay aligned,
+  // but the length field of the directory must not include that padding:
+  // readers such as Ghostscript derive the number of loca entries from the
+  // declared length and reject a table that looks longer than it is.
+  auto push_table = [&out](uint32_t tag, std::string table)
+  {
+    const uint32_t length = static_cast<uint32_t>(table.size());
+    while ((table.size() % 4) != 0) table.push_back('\0');
+    out.push_back(OutTable{tag, std::move(table), length});
+  };
   uint16_t table_count = 0;
   read_u16(data, size, 4, table_count);
   for (uint16_t i = 0; i < table_count; ++i)
@@ -1605,16 +1610,15 @@ std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint1
       continue;
     if (off > size || len > size - off)
       continue;
-    out.push_back(OutTable{tag, std::string(reinterpret_cast<const char *>(data + off), len)});
-    pad4(out.back().data);
+    push_table(tag, std::string(reinterpret_cast<const char *>(data + off), len));
   }
-  out.push_back(OutTable{make_tag('c','m','a','p'), cmap});
-  out.push_back(OutTable{make_tag('g','l','y','f'), glyf});
-  out.push_back(OutTable{make_tag('h','e','a','d'), head});
-  out.push_back(OutTable{make_tag('h','h','e','a'), hhea});
-  out.push_back(OutTable{make_tag('h','m','t','x'), hmtx});
-  out.push_back(OutTable{make_tag('l','o','c','a'), loca});
-  out.push_back(OutTable{make_tag('m','a','x','p'), maxp});
+  push_table(make_tag('c','m','a','p'), cmap);
+  push_table(make_tag('g','l','y','f'), glyf);
+  push_table(make_tag('h','e','a','d'), head);
+  push_table(make_tag('h','h','e','a'), hhea);
+  push_table(make_tag('h','m','t','x'), hmtx);
+  push_table(make_tag('l','o','c','a'), loca);
+  push_table(make_tag('m','a','x','p'), maxp);
 
   std::sort(out.begin(), out.end(), [](const OutTable &a, const OutTable &b){ return a.tag < b.tag; });
   std::vector<OutTable> dedup;
@@ -1645,7 +1649,7 @@ std::string paddlefish::TrueTypeFont::get_subset_program(const std::vector<uint1
     append_u32(sfnt, out[i].tag);
     append_u32(sfnt, 0);
     append_u32(sfnt, 0);
-    append_u32(sfnt, static_cast<uint32_t>(out[i].data.size()));
+    append_u32(sfnt, static_cast<uint32_t>(out[i].length));
   }
 
   size_t offset = sfnt.size();

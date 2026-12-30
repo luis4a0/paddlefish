@@ -7,6 +7,13 @@ Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- TrueType subsetting: the sfnt table directory now records the real table
+  lengths instead of the sizes padded to a 4-byte boundary, so `loca`
+  declares exactly `(numGlyphs + 1) * entry size` and readers such as
+  Ghostscript no longer warn about a table that looks longer than the font
+  (PR #14).
+
 ## [1.0.0] - 2026-12-27
 
 First stable release: the public API is considered stable, and breaking
