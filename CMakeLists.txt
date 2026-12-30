@@ -67,12 +67,17 @@ include(GNUInstallDirs)
 
 add_subdirectory(src)
 
+# enable_testing() must come before add_subdirectory(examples) so that the
+# example tests are written to the CTestTestfile.
+if(PADDLEFISH_BUILD_TESTS)
+    enable_testing()
+endif(PADDLEFISH_BUILD_TESTS)
+
 if(PADDLEFISH_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif(PADDLEFISH_BUILD_EXAMPLES)
 
 if(PADDLEFISH_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif(PADDLEFISH_BUILD_TESTS)
 

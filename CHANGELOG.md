@@ -7,6 +7,16 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+- Three examples, each with a check script that runs it and asserts on the
+  PDF it produces: a two-page A4 invoice, a sheet of shipping labels with
+  Code 128 barcodes, and a one-page report (PR #15).
+- The report example is the first to embed TrueType fonts: it measures
+  every string with the metrics read from the embedded Open Sans subsets
+  instead of a width table typed by hand, and paints its header band with
+  an axial shading built from an exponential interpolation function. It
+  and its test are gated on `PADDLEFISH_USE_STB_TRUETYPE` (PR #15).
+
 ### Fixed
 - TrueType subsetting: the sfnt table directory now records the real table
   lengths instead of the sizes padded to a 4-byte boundary, so `loca`
